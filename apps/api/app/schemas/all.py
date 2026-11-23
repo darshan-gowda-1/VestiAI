@@ -1,0 +1,108 @@
+"""
+VestiAI Pydantic Schemas - Auth, TryOn, Product
+"""
+import uuid
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+# ── Auth Schemas ─────────────────────────────────────────────
+class UserRegister(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=100)
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: EmailStr
+    role: str
+    is_active: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Try-On Schemas ───────────────────────────────────────────
+class TryOnCreateRequest(BaseModel):
+    person_image_id: uuid.UUID
+    garment_image_id: Optional[uuid.UUID] = None
+    product_id: Optional[uuid.UUID] = None
+    category: str = Field(..., pattern="^(tshirt|shirt|jacket|dress|trousers|skirt)$")
+    resolution: str = Field("720p", pattern="^(480p|720p)$")
+
+
+class TryOnResultResponse(BaseModel):
+    id: uuid.UUID
+    result_storage_key: str
+    result_url: Optional[str] = None
+    generation_time_ms: Optional[int] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TryOnJobResponse(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    person_image_id: uuid.UUID
+    garment_image_id: Optional[uuid.UUID] = None
+    product_id: Optional[uuid.UUID] = None
+    category: str
+    status: str
+    provider: str
+    model_name: str
+    resolution: str
+    queued_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    error_message: Optional[str] = None
+    result: Optional[TryOnResultResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Product Schemas ──────────────────────────────────────────
+class ProductImageResponse(BaseModel):
+    id: uuid.UUID
+    storage_key: str
+    is_primary: bool
+    sort_order: int
+    url: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProductResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: Optional[str] = None
+    category_id: Optional[uuid.UUID] = None
+    price: Optional[float] = None
+    status: str
+    images: List[ProductImageResponse] = []
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CategoryResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    description: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)

@@ -1,0 +1,84 @@
+{
+  "projectName": "VestiAI",
+  "version": "1.0.0",
+  "stories": [
+    {
+      "id": "STORY-001",
+      "title": "Initialize monorepo with Git",
+      "description": "Create the VestiAI monorepo directory structure with apps/web, apps/api, packages/shared-types, infra, docs.",
+      "acceptanceCriteria": [
+        "Git repository initialized",
+        "Monorepo directory structure created per specification",
+        ".gitignore configured for Node, Python, env files, IDE files",
+        "README.md with project overview exists"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-002",
+      "title": "Set up Next.js frontend app",
+      "description": "Initialize Next.js 16 with TypeScript, Tailwind CSS, and full page structure in apps/web.",
+      "acceptanceCriteria": [
+        "Next.js app created in apps/web with App Router",
+        "TypeScript configured with strict mode",
+        "Tailwind CSS configured and styled with VestiAI branding",
+        "Pages created for Home, Studio, Products, Login, Register, How-It-Works, Privacy, Terms",
+        "Interactive TryOnStudio component with file upload and preview",
+        "Production build (npm run build) compiles with 0 errors"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-003",
+      "title": "Set up FastAPI backend app",
+      "description": "Initialize FastAPI backend in apps/api with proper Python project structure, dependencies, and configuration.",
+      "acceptanceCriteria": [
+        "FastAPI app created in apps/api/app/main.py",
+        "Requirements.txt with all production dependencies",
+        "Core config module with environment variable loading",
+        "API versioning structure (api/v1/)",
+        "Endpoints for Auth, Products, Tryons, and Uploads",
+        "Lucy Image 2 provider integration + MockProvider",
+        "Prompt service with category templates and identity preservation"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-004",
+      "title": "Configure Docker Compose for PostgreSQL and Redis",
+      "description": "Create docker-compose.yml with PostgreSQL 16 and Redis 7 services for local development.",
+      "acceptanceCriteria": [
+        "docker-compose.yml with PostgreSQL 16 and Redis 7",
+        "Persistent volumes for database data",
+        "Environment variables for DB credentials",
+        "Dockerfile.api and Dockerfile.web created",
+        "Railway / container deployment configs in infra/deployment/"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-005",
+      "title": "Environment configuration and documentation",
+      "description": "Create .env.example with all required variables, comprehensive .gitignore, and project README.",
+      "acceptanceCriteria": [
+        ".env.example with all placeholders (APP, DB, Redis, Decart, R2, Auth, Sentry)",
+        ".gitignore covers node_modules, __pycache__, .env, dist, .next, venv",
+        "README.md with project description, setup instructions, architecture overview",
+        "docs/architecture.md, docs/api.md, docs/database.md, docs/privacy.md"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-006",
+      "title": "Database connection and health checks",
+      "description": "Configure SQLAlchemy async engine, Alembic, and health check endpoints on both frontend and backend.",
+      "acceptanceCriteria": [
+        "SQLAlchemy async engine configured with connection pooling",
+        "Alembic initialized with async migration support",
+        "ORM models for User, UserImage, Product, Category, TryOnJob, TryOnResult, UsageRecord",
+        "Unit tests for health, prompts, and providers written in apps/api/tests/"
+      ],
+      "passes": true
+    }
+  ]
+}

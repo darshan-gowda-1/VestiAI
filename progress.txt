@@ -1,0 +1,36 @@
+# VestiAI - Persistent Execution Log (Ralph Protocol)
+
+## [2026-11-24 00:38] - Project Initialization & Architecture Design
+- Initiated Phase 1: Project Foundation according to VestiAI specification.
+- Inspected available tooling: Node v24.19.0, npm 11.17.0, Python 3.13.5 (via miniconda), Git 2.47.0.
+
+## [2026-11-24 00:45] - Monorepo & Frontend Scaffolding (STORY-001, STORY-002)
+- Initialized Git repository.
+- Created monorepo structure: `apps/web/`, `apps/api/`, `packages/shared-types/`, `infra/`, `docs/`.
+- Scaffolding Next.js 16 app with TypeScript and Tailwind CSS.
+- Configured VestiAI custom branding palette (brand purple accent, neutral dark/light surfaces).
+- Implemented full suite of pages:
+  - `/` — Homepage with Hero, How It Works, Features, and CTA
+  - `/studio` — Virtual Try-On Studio with interactive 3-column layout
+  - `/products` — Garment catalogue with category filters
+  - `/login` & `/register` — Authentication pages
+  - `/how-it-works` — Technology explanation and quality disclaimers
+  - `/privacy` & `/terms` — Comprehensive legal and AI data disclosure
+- Built interactive client component `TryOnStudio` with image drag-and-drop, category selector, resolution toggle, and simulated preview.
+- Tested Next.js production build (`npm run build`) — compiled with zero errors across all routes.
+
+## [2026-11-24 00:52] - Backend Architecture & AI Provider Integration (STORY-003, STORY-004, STORY-005, STORY-006)
+- Created FastAPI backend application in `apps/api/app/main.py`.
+- Implemented `VirtualTryOnProvider` base abstraction:
+  - `DecartProvider`: Multipart POST to `https://api.decart.ai/v1/generate/lucy-image-2` with `X-API-KEY`, `data`, `reference_image`, `prompt`, and `resolution` (480p @ $0.01 / 720p @ $0.02).
+  - `MockProvider`: Clean test provider for automated testing and local development without incurring API costs.
+- Implemented `prompt_service.py` with versioned controlled prompt templates:
+  - Base prompt enforcing strict identity, face, hairstyle, pose, and background preservation.
+  - Category-specific instructions for t-shirts, shirts, jackets, dresses, trousers, and skirts.
+- Implemented SQLAlchemy ORM models (`User`, `UserImage`, `Category`, `Product`, `ProductImage`, `TryOnJob`, `TryOnResult`, `UsageRecord`, `ConsentRecord`).
+- Created Cloudflare R2 storage adapter (`storage/r2.py`) with pre-signed upload/download URLs and byte streaming.
+- Created Celery background worker task (`workers/tryon_worker.py`) for asynchronous generation handling.
+- Implemented API v1 endpoints for Auth, Products, Tryons, and Uploads.
+- Created shared TypeScript definitions in `packages/shared-types/index.ts`.
+- Configured Docker Compose, Dockerfiles, and Railway deployment specifications.
+- Wrote unit tests for health endpoints, prompt generation, and AI provider interfaces.
