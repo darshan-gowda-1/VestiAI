@@ -32,6 +32,7 @@ export function Navbar() {
 
   const navLinks = [
     { href: "/studio", label: "Fitting Studio" },
+    { href: "/live", label: "Live Mirror" },
     { href: "/products", label: "Collection" },
     { href: "/how-it-works", label: "Method" },
     { href: "/dashboard", label: "Archive" },

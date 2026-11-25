@@ -109,3 +109,10 @@ def test_full_tryon_pipeline_and_ownership():
         # 7. Clean up job
         del_res = client.delete(f"/api/v1/tryons/{job_id}", headers=headers_a)
         assert del_res.status_code == 204
+
+
+def test_realtime_token_requires_decart_key():
+    with TestClient(app) as client:
+        res = client.post("/api/v1/realtime/token")
+        assert res.status_code == 503
+        assert "DECART_API_KEY" in res.json()["detail"]

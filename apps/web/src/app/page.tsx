@@ -91,10 +91,17 @@ export default function HomePage() {
                   <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
                 </Link>
                 <Link
-                  href="/products"
-                  className="inline-flex items-center gap-2 border border-border bg-transparent px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground transition-colors hover:border-foreground"
+                  href="/live"
+                  className="inline-flex items-center gap-2 border border-border bg-card px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground transition-colors hover:border-foreground"
                 >
-                  <span>Browse Collection</span>
+                  <span>Live Camera Mirror</span>
+                  <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
+                </Link>
+                <Link
+                  href="/products"
+                  className="inline-flex items-center gap-2 border border-transparent px-4 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <span>Collection</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
                 </Link>
               </div>
