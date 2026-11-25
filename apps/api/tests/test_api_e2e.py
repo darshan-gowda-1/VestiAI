@@ -116,3 +116,62 @@ def test_realtime_token_requires_decart_key():
         res = client.post("/api/v1/realtime/token")
         assert res.status_code == 503
         assert "DECART_API_KEY" in res.json()["detail"]
+
+
+def test_realtime_token_forwards_openapi_payload_and_maps_errors(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(settings, "DECART_API_KEY", "dct_test_master_key")
+    captured = {}
+
+    class MockResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    async def mock_post(self, url, headers=None, json=None, **kwargs):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return MockResponse(
+            200,
+            {
+                "apiKey": "ek_ephemeral_token_123",
+                "expiresAt": "2026-11-25T20:25:00Z",
+                "permissions": {"models": ["lucy-2.6"], "origins": ["http://localhost:3000"]},
+                "constraints": {"realtime": {"maxSessionDuration": 300}},
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/v1/realtime/token",
+            headers={"Origin": "http://localhost:3000"},
+            json={
+                "expiresIn": 300,
+                "allowedModels": ["lucy-2.6"],
+                "constraints": {"realtime": {"maxSessionDuration": 300}},
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["apiKey"] == "ek_ephemeral_token_123"
+        assert data["expiresAt"] == "2026-11-25T20:25:00Z"
+        assert data["permissions"]["models"] == ["lucy-2.6"]
+        assert data["constraints"]["realtime"]["maxSessionDuration"] == 300
+        assert captured["headers"]["x-api-key"] == "dct_test_master_key"
+        assert captured["json"]["allowedOrigins"] == ["http://localhost:3000"]
+
+        # Verify 403 mapping (client token cannot mint client token)
+        async def mock_403(self, *args, **kwargs):
+            return MockResponse(403, {"detail": "Cannot create client token from a client token"})
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", mock_403)
+        res_403 = client.post("/api/v1/realtime/token")
+        assert res_403.status_code == 403
