@@ -1,9 +1,14 @@
 """
 VestiAI Backend - Application Configuration
 """
-from pydantic_settings import BaseSettings
-from pydantic import field_validator
+from pathlib import Path
 from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Resolve repo root and api root for .env discovery
+API_DIR = Path(__file__).resolve().parent.parent.parent
+ROOT_DIR = API_DIR.parent.parent
 
 
 class Settings(BaseSettings):
@@ -16,18 +21,20 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:3000"
     BACKEND_URL: str = "http://localhost:8000"
 
-    # Database
-    DATABASE_URL: str = "postgresql+asyncpg://vestiai:vestiai_dev@localhost:5432/vestiai"
-    DATABASE_URL_SYNC: str = "postgresql://vestiai:vestiai_dev@localhost:5432/vestiai"
+    # Database (defaults to local SQLite in dev if Postgres is not configured)
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{(API_DIR / 'vestiai.db').as_posix()}"
+    DATABASE_URL_SYNC: str = f"sqlite:///{(API_DIR / 'vestiai.db').as_posix()}"
 
-    # Redis
+    # Redis & Celery
     REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_ENABLED: bool = False
 
     # Decart Lucy Image 2
     DECART_API_KEY: str = ""
     DECART_API_URL: str = "https://api.decart.ai/v1/generate/lucy-image-2"
     DECART_IMAGE_MODEL: str = "lucy-image-2"
     DECART_DEFAULT_RESOLUTION: str = "720p"
+    ALLOW_MOCK_PROVIDER: bool = False
 
     # Cloudflare R2
     R2_ACCOUNT_ID: str = ""
@@ -39,7 +46,7 @@ class Settings(BaseSettings):
     # Authentication
     AUTH_SECRET: str = "dev-auth-secret-change-in-production"
     AUTH_ALGORITHM: str = "HS256"
-    AUTH_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    AUTH_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours in dev
     AUTH_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # Monitoring
@@ -51,8 +58,8 @@ class Settings(BaseSettings):
     ALLOWED_IMAGE_TYPES: str = "image/jpeg,image/png,image/webp"
 
     # Rate Limiting
-    RATE_LIMIT_GENERATIONS_PER_HOUR: int = 10
-    RATE_LIMIT_UPLOADS_PER_HOUR: int = 30
+    RATE_LIMIT_GENERATIONS_PER_HOUR: int = 20
+    RATE_LIMIT_UPLOADS_PER_HOUR: int = 60
 
     @property
     def max_upload_size_bytes(self) -> int:
@@ -66,10 +73,20 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = True
+    @property
+    def is_sqlite(self) -> bool:
+        return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def decart_configured(self) -> bool:
+        return bool(self.DECART_API_KEY and self.DECART_API_KEY != "replace_me")
+
+    model_config = SettingsConfigDict(
+        env_file=[str(ROOT_DIR / ".env"), str(API_DIR / ".env")],
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
 
 
 settings = Settings()

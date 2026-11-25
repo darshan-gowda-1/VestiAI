@@ -1,84 +1,86 @@
 import Link from "next/link";
+import { ArrowUpRight, Check } from "lucide-react";
+import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 
 export const metadata = {
-  title: "How It Works — VestiAI",
+  title: "Method & Fidelity — VestiAI",
 };
 
 export default function HowItWorksPage() {
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-lg">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="text-2xl font-bold tracking-tight">
-            Vesti<span className="text-brand">AI</span>
-          </Link>
-        </div>
-      </header>
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <Navbar />
 
-      <main className="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-        <h1 className="text-4xl font-bold tracking-tight">How VestiAI Works</h1>
+      <main className="mx-auto max-w-3xl flex-1 px-5 py-16 sm:px-8">
+        <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+          Technical Overview
+        </p>
+        <h1 className="mt-2 font-serif text-4xl font-normal tracking-tight sm:text-5xl">
+          How VestiAI Works
+        </h1>
 
         <div className="mt-12 space-y-12">
-          <section>
-            <h2 className="text-2xl font-semibold">The Technology</h2>
-            <p className="mt-4 text-muted-foreground leading-relaxed">
-              VestiAI uses <strong>Decart Lucy Image 2</strong>, an advanced AI
-              image editing model, to generate virtual try-on previews. The model
-              takes your photograph and a reference garment image, then creates
-              an edited version showing you wearing that garment.
+          <section className="border-t border-border pt-8">
+            <h2 className="font-serif text-2xl font-normal">
+              Still-Image Neural Synthesis
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+              VestiAI integrates <strong>Decart Lucy Image 2</strong> for controlled garment replacement on still photographs. Unlike 3D avatar systems, the model receives your original portrait alongside a garment reference image and executes an edit constrained to the target clothing region.
             </p>
           </section>
 
-          <section>
-            <h2 className="text-2xl font-semibold">What to Expect</h2>
-            <ul className="mt-4 space-y-3 text-muted-foreground">
-              <li className="flex items-start gap-3">
-                <span className="text-brand">✓</span>
-                Your face, identity, pose and background are preserved
-              </li>
-              <li className="flex items-start gap-3">
-                <span className="text-brand">✓</span>
-                The garment&apos;s colour, pattern and shape are reproduced
-              </li>
-              <li className="flex items-start gap-3">
-                <span className="text-brand">✓</span>
-                Results look naturally worn with realistic folds and shadows
-              </li>
+          <section className="border-t border-border pt-8">
+            <h2 className="font-serif text-2xl font-normal">
+              What the Pipeline Preserves
+            </h2>
+            <ul className="mt-5 space-y-3.5 text-sm text-muted-foreground">
+              {[
+                "Facial features, skin tone, hairstyle, and natural expression remain anchored to your portrait.",
+                "Garment colour, collar shape, hemline, and fabric texture follow the selected reference.",
+                "Ambient room lighting, camera perspective, and background geometry stay consistent.",
+              ].map((item) => (
+                <li key={item} className="flex items-start gap-3">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.75} />
+                  <span>{item}</span>
+                </li>
+              ))}
             </ul>
           </section>
 
-          <section>
-            <h2 className="text-2xl font-semibold">Important Notes</h2>
-            <div className="mt-4 rounded-xl border border-border bg-muted/40 p-6">
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li>
-                  • Results are <strong>AI-generated previews</strong>, not
-                  guaranteed product replicas.
-                </li>
-                <li>
-                  • Small details like logos, exact textures, or intricate
-                  stitching may differ.
-                </li>
-                <li>
-                  • We do not claim accurate sizing or physical fit simulation.
-                </li>
-                <li>
-                  • For best results, use a clear, well-lit, front-facing photo.
-                </li>
-              </ul>
+          <section className="border-t border-border pt-8">
+            <h2 className="font-serif text-2xl font-normal">
+              Known Product Boundaries
+            </h2>
+            <div className="mt-4 border border-border bg-surface/50 p-6 text-xs leading-relaxed text-muted-foreground space-y-2.5">
+              <p>
+                • Outputs are <strong>AI-generated visual previews</strong>, not physical tailoring simulations.
+              </p>
+              <p>
+                • Micro-details such as intricate embroidery, small brand insignia, or weave density may be approximated.
+              </p>
+              <p>
+                • VestiAI does not compute body measurements or guarantee garment sizing.
+              </p>
+              <p>
+                • For highest fidelity, upload a clear, well-lit, front-facing photograph with unobstructed posture.
+              </p>
             </div>
           </section>
         </div>
 
-        <div className="mt-16 text-center">
+        <div className="mt-14">
           <Link
             href="/studio"
-            className="inline-block rounded-full bg-brand px-10 py-4 text-lg font-semibold text-white shadow-lg transition-all hover:bg-brand-dark"
+            className="inline-flex items-center gap-2 border border-primary bg-primary px-8 py-4 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent"
           >
-            Try It Now →
+            <span>Open Fitting Studio</span>
+            <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
           </Link>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

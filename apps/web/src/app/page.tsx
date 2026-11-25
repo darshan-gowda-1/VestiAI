@@ -1,272 +1,283 @@
 import Link from "next/link";
+import { ArrowRight, ArrowUpRight, ShieldCheck, Layers, SlidersHorizontal } from "lucide-react";
+import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
+import { CompareSlider } from "@/components/CompareSlider";
 
-/* ── Navigation ──────────────────────────────────────────── */
-function Navbar() {
-  return (
-    <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-lg">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="text-2xl font-bold tracking-tight">
-            Vesti<span className="text-brand">AI</span>
-          </span>
-        </Link>
-
-        <nav className="hidden items-center gap-8 md:flex">
-          <Link
-            href="/studio"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Try-On Studio
-          </Link>
-          <Link
-            href="/products"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Catalogue
-          </Link>
-          <Link
-            href="/how-it-works"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            How It Works
-          </Link>
-        </nav>
-
-        <div className="flex items-center gap-3">
-          <Link
-            href="/login"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Sign In
-          </Link>
-          <Link
-            href="/studio"
-            className="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-dark hover:shadow-md"
-          >
-            Try It Free
-          </Link>
-        </div>
-      </div>
-    </header>
-  );
-}
-
-/* ── Hero Section ────────────────────────────────────────── */
-function HeroSection() {
-  return (
-    <section className="relative overflow-hidden">
-      <div className="mx-auto max-w-7xl px-4 py-24 sm:px-6 sm:py-32 lg:px-8">
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 className="text-5xl font-bold tracking-tight sm:text-6xl lg:text-7xl">
-            See yourself in{" "}
-            <span className="bg-gradient-to-r from-brand to-brand-light bg-clip-text text-transparent">
-              any outfit
-            </span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl">
-            Upload your photo. Pick a garment. VestiAI uses advanced AI to show
-            you wearing it — instantly. No fitting room required.
-          </p>
-          <div className="mt-10 flex items-center justify-center gap-4">
-            <Link
-              href="/studio"
-              className="rounded-full bg-brand px-8 py-3.5 text-base font-semibold text-white shadow-lg transition-all hover:bg-brand-dark hover:shadow-xl"
-            >
-              Try On Now →
-            </Link>
-            <Link
-              href="/how-it-works"
-              className="rounded-full border border-border px-8 py-3.5 text-base font-semibold transition-all hover:bg-muted"
-            >
-              How It Works
-            </Link>
-          </div>
-        </div>
-      </div>
-      {/* Decorative gradient */}
-      <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-0 h-[500px] w-[800px] -translate-x-1/2 rounded-full bg-brand/5 blur-3xl" />
-      </div>
-    </section>
-  );
-}
-
-/* ── How It Works ────────────────────────────────────────── */
-const steps = [
+const editorialGarments = [
   {
-    num: "01",
-    title: "Upload Your Photo",
-    desc: "Take or upload a clear photo of yourself — front-facing or slightly angled.",
-    icon: "📸",
+    name: "Atelier Charcoal Wool Blazer",
+    category: "Outerwear",
+    price: "$340",
+    image: "/images/garment-blazer.png",
   },
   {
-    num: "02",
-    title: "Pick a Garment",
-    desc: "Browse our catalogue or upload any garment reference image you like.",
-    icon: "👕",
+    name: "Brushed Oxford Poplin Shirt",
+    category: "Shirting",
+    price: "$145",
+    image: "/images/garment-shirt.png",
   },
   {
-    num: "03",
-    title: "AI Try-On",
-    desc: "Our AI generates a realistic preview of you wearing the selected garment.",
-    icon: "✨",
+    name: "Double-Breasted Gabardine Trench",
+    category: "Outerwear",
+    price: "$490",
+    image: "/images/garment-trench.png",
   },
   {
-    num: "04",
-    title: "Compare & Download",
-    desc: "View the before/after, download your result, or try another outfit.",
-    icon: "⬇️",
+    name: "Bias-Cut Matte Silk Midi Dress",
+    category: "Dresses",
+    price: "$295",
+    image: "/images/garment-dress.png",
   },
 ];
 
-function HowItWorksSection() {
-  return (
-    <section className="border-t border-border bg-muted/40 py-24">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            How It Works
-          </h2>
-          <p className="mt-4 text-lg text-muted-foreground">
-            Four simple steps to your virtual fitting room.
-          </p>
-        </div>
-        <div className="mt-16 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          {steps.map((s) => (
-            <div
-              key={s.num}
-              className="group relative rounded-2xl border border-border bg-background p-8 shadow-sm transition-all hover:shadow-md"
-            >
-              <span className="text-4xl">{s.icon}</span>
-              <p className="mt-4 text-xs font-bold uppercase tracking-widest text-brand">
-                Step {s.num}
-              </p>
-              <h3 className="mt-2 text-lg font-semibold">{s.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {s.desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
+const processSteps = [
+  {
+    index: "01",
+    title: "Submit Portrait",
+    copy: "Upload a natural, front-facing photograph. EXIF metadata is stripped and orientation normalized automatically.",
+  },
+  {
+    index: "02",
+    title: "Select Garment",
+    copy: "Choose a piece from the curated collection or supply any clean flat-lay reference photograph.",
+  },
+  {
+    index: "03",
+    title: "Neural Synthesis",
+    copy: "Decart Lucy Image 2 transfers garment cut, fabric drape, and tone while preserving your identity and room light.",
+  },
+  {
+    index: "04",
+    title: "Inspect & Archive",
+    copy: "Scrub the interactive split frame to compare original versus fitted silhouette, then download or archive.",
+  },
+];
 
-/* ── Features ────────────────────────────────────────────── */
-function FeaturesSection() {
-  const features = [
-    {
-      title: "Realistic AI Preview",
-      desc: "Powered by Decart Lucy Image 2 — preserves your identity, pose, and background while changing only the clothing.",
-    },
-    {
-      title: "Any Garment",
-      desc: "T-shirts, shirts, jackets, dresses, trousers, skirts — upload or browse from our curated catalogue.",
-    },
-    {
-      title: "Instant Results",
-      desc: "Get your try-on preview in seconds. Compare side-by-side and download in full resolution.",
-    },
-    {
-      title: "Private & Secure",
-      desc: "Your photos are stored securely with encrypted access. Only you can see your images.",
-    },
-  ];
-
-  return (
-    <section className="py-24">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Why VestiAI?
-          </h2>
-        </div>
-        <div className="mt-16 grid gap-8 sm:grid-cols-2">
-          {features.map((f) => (
-            <div
-              key={f.title}
-              className="rounded-2xl border border-border p-8 transition-all hover:border-brand/30"
-            >
-              <h3 className="text-xl font-semibold">{f.title}</h3>
-              <p className="mt-3 text-muted-foreground leading-relaxed">
-                {f.desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ── CTA ─────────────────────────────────────────────────── */
-function CTASection() {
-  return (
-    <section className="border-t border-border bg-muted/40 py-24">
-      <div className="mx-auto max-w-3xl px-4 text-center sm:px-6 lg:px-8">
-        <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-          Ready to try it on?
-        </h2>
-        <p className="mt-4 text-lg text-muted-foreground">
-          No signup required for your first try-on. See the difference AI makes.
-        </p>
-        <Link
-          href="/studio"
-          className="mt-8 inline-block rounded-full bg-brand px-10 py-4 text-lg font-semibold text-white shadow-lg transition-all hover:bg-brand-dark hover:shadow-xl"
-        >
-          Open Try-On Studio →
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-/* ── Footer ──────────────────────────────────────────────── */
-function Footer() {
-  return (
-    <footer className="border-t border-border py-12">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
-          <span className="text-lg font-bold tracking-tight">
-            Vesti<span className="text-brand">AI</span>
-          </span>
-          <div className="flex gap-6 text-sm text-muted-foreground">
-            <Link href="/about" className="hover:text-foreground">
-              About
-            </Link>
-            <Link href="/privacy" className="hover:text-foreground">
-              Privacy
-            </Link>
-            <Link href="/terms" className="hover:text-foreground">
-              Terms
-            </Link>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            © 2026 VestiAI. All rights reserved.
-          </p>
-        </div>
-        <p className="mt-6 text-center text-xs text-muted-foreground">
-          Results are AI-generated previews and do not guarantee exact garment
-          appearance, fit, or sizing.
-        </p>
-      </div>
-    </footer>
-  );
-}
-
-/* ── Home Page ───────────────────────────────────────────── */
 export default function HomePage() {
   return (
-    <>
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Navbar />
+
       <main className="flex-1">
-        <HeroSection />
-        <HowItWorksSection />
-        <FeaturesSection />
-        <CTASection />
+        {/* ── Asymmetric Editorial Hero ─────────────────────────────── */}
+        <section className="border-b border-border">
+          <div className="mx-auto grid max-w-7xl gap-12 px-5 py-14 sm:px-8 lg:grid-cols-12 lg:items-center lg:gap-16 lg:py-20">
+            <div className="lg:col-span-7 space-y-8">
+              <div className="inline-flex items-center gap-3 border-b border-border pb-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+                  Digital Fitting Room · Issue 01
+                </span>
+              </div>
+
+              <h1 className="font-serif text-5xl font-normal leading-[1.04] tracking-tight sm:text-6xl lg:text-7xl">
+                See the silhouette <br />
+                <span className="italic text-accent">before</span> it arrives.
+              </h1>
+
+              <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                VestiAI pairs high-fashion curation with Decart Lucy Image 2
+                still-image synthesis. Preview how cut, colour, and proportion
+                sit on your own portrait—quietly, privately, without guesswork.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 pt-2">
+                <Link
+                  href="/studio"
+                  className="inline-flex items-center gap-2.5 border border-primary bg-primary px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent hover:text-accent-foreground"
+                >
+                  <span>Open Fitting Studio</span>
+                  <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
+                </Link>
+                <Link
+                  href="/products"
+                  className="inline-flex items-center gap-2 border border-border bg-transparent px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground transition-colors hover:border-foreground"
+                >
+                  <span>Browse Collection</span>
+                  <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-3 gap-6 border-t border-border pt-8 max-w-lg">
+                <div>
+                  <p className="font-mono text-xs text-foreground">720P HD</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Output fidelity</p>
+                </div>
+                <div>
+                  <p className="font-mono text-xs text-foreground">0% 3D MESH</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Direct pixel synthesis</p>
+                </div>
+                <div>
+                  <p className="font-mono text-xs text-foreground">PRIVATE R2</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Signed-URL storage</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Comparison Frame */}
+            <div className="lg:col-span-5">
+              <div className="mx-auto max-w-md">
+                <CompareSlider
+                  beforeSrc="/images/model-portrait.png"
+                  afterSrc="/images/model-after.png"
+                  beforeLabel="ORIGINAL"
+                  afterLabel="TAILORED BLAZER"
+                />
+                <div className="mt-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                  <span>Drag handle to compare</span>
+                  <span>Atelier Charcoal Wool Blazer</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Curated Garment Strip ─────────────────────────────────── */}
+        <section className="border-b border-border bg-surface/40 py-20">
+          <div className="mx-auto max-w-7xl px-5 sm:px-8">
+            <div className="flex flex-col items-start justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                  Curated Wardrobe
+                </p>
+                <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight sm:text-4xl">
+                  Ready for immediate fitting
+                </h2>
+              </div>
+              <Link
+                href="/products"
+                className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.16em] text-foreground hover:text-accent transition-colors"
+              >
+                <span>View all garments</span>
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </Link>
+            </div>
+
+            <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {editorialGarments.map((item) => (
+                <Link
+                  key={item.name}
+                  href="/products"
+                  className="group block border border-border bg-card transition-colors hover:border-foreground/40"
+                >
+                  <div className="aspect-[3/4] overflow-hidden bg-surface">
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="p-4">
+                    <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                      <span>{item.category}</span>
+                      <span>{item.price}</span>
+                    </div>
+                    <h3 className="mt-1.5 font-serif text-lg font-medium text-foreground group-hover:text-accent transition-colors">
+                      {item.name}
+                    </h3>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Four-Stage Fitting Method ─────────────────────────────── */}
+        <section className="border-b border-border py-20">
+          <div className="mx-auto max-w-7xl px-5 sm:px-8">
+            <div className="max-w-xl">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                The Pipeline
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight sm:text-4xl">
+                Measured, deliberate image synthesis
+              </h2>
+            </div>
+
+            <div className="mt-12 grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-4 border border-border">
+              {processSteps.map((step) => (
+                <div key={step.index} className="bg-background p-8 flex flex-col justify-between">
+                  <div>
+                    <span className="font-mono text-xs tracking-[0.2em] text-accent">
+                      {step.index}
+                    </span>
+                    <h3 className="mt-5 font-serif text-2xl font-normal text-foreground">
+                      {step.title}
+                    </h3>
+                    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                      {step.copy}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Editorial Principles ──────────────────────────────────── */}
+        <section className="py-20">
+          <div className="mx-auto max-w-7xl px-5 sm:px-8">
+            <div className="grid gap-10 md:grid-cols-3">
+              <div className="space-y-3 border-t border-border pt-6">
+                <Layers className="h-5 w-5 text-accent" strokeWidth={1.3} />
+                <h3 className="font-serif text-xl font-medium">
+                  Identity &amp; Light Preservation
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Server-engineered prompt templates instruct Lucy Image 2 to replace only the target garment while keeping facial geometry, posture, skin tone, and ambient light untouched.
+                </p>
+              </div>
+
+              <div className="space-y-3 border-t border-border pt-6">
+                <SlidersHorizontal className="h-5 w-5 text-accent" strokeWidth={1.3} />
+                <h3 className="font-serif text-xl font-medium">
+                  Honest Preview Boundaries
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  We present every output transparently as an AI-rendered preview—never making unverified claims around exact tailoring measurements or physical cloth simulation.
+                </p>
+              </div>
+
+              <div className="space-y-3 border-t border-border pt-6">
+                <ShieldCheck className="h-5 w-5 text-accent" strokeWidth={1.3} />
+                <h3 className="font-serif text-xl font-medium">
+                  Private Vault Architecture
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Uploads are validated by file signature, stripped of EXIF GPS tags, isolated per account, and removable from both database and cloud storage at any time.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Closing CTA ───────────────────────────────────────────── */}
+        <section className="border-t border-border bg-surface py-20">
+          <div className="mx-auto max-w-3xl px-5 text-center sm:px-8">
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+              Begin Fitting
+            </p>
+            <h2 className="mt-3 font-serif text-4xl font-normal tracking-tight sm:text-5xl">
+              Step into the studio
+            </h2>
+            <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-muted-foreground">
+              Upload a portrait, choose a silhouette from the collection or your own reference, and review the fitting in seconds.
+            </p>
+            <div className="mt-8">
+              <Link
+                href="/studio"
+                className="inline-flex items-center gap-2 border border-primary bg-primary px-8 py-4 text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent hover:text-accent-foreground"
+              >
+                <span>Launch Try-On Studio</span>
+                <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
+              </Link>
+            </div>
+          </div>
+        </section>
       </main>
+
       <Footer />
-    </>
+    </div>
   );
 }

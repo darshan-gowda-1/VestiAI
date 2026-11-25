@@ -8,10 +8,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.database import init_db
 from app.api.v1.router import api_v1_router
+from app.storage.r2 import storage
 
 
-# ── Logging ──────────────────────────────────────────────────
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL),
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
@@ -19,7 +20,6 @@ logging.basicConfig(
 logger = logging.getLogger("vestiai")
 
 
-# ── Sentry ───────────────────────────────────────────────────
 if settings.SENTRY_DSN and settings.is_production:
     import sentry_sdk
     from sentry_sdk.integrations.fastapi import FastApiIntegration
@@ -31,44 +31,43 @@ if settings.SENTRY_DSN and settings.is_production:
     )
 
 
-# ── Lifespan ─────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("VestiAI API starting up (env=%s)", settings.APP_ENV)
+    await init_db()
     yield
     logger.info("VestiAI API shutting down")
 
 
-# ── App ──────────────────────────────────────────────────────
 app = FastAPI(
     title="VestiAI API",
     description="AI-Powered Virtual Try-On Platform",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
     docs_url="/docs" if not settings.is_production else None,
     redoc_url="/redoc" if not settings.is_production else None,
 )
 
-# CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL],
+    allow_origins=[settings.FRONTEND_URL, "http://127.0.0.1:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Routes
 app.include_router(api_v1_router, prefix="/api/v1")
 
 
-# ── Root Health Check ────────────────────────────────────────
 @app.get("/health", tags=["health"])
 async def health_check():
-    """Basic health check."""
+    """System health and configuration status."""
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
-        "version": "0.1.0",
+        "version": "0.2.0",
         "environment": settings.APP_ENV,
+        "decart_configured": settings.decart_configured,
+        "storage_mode": "r2" if storage.is_r2_configured else "local",
+        "database_mode": "sqlite" if settings.is_sqlite else "postgresql",
     }

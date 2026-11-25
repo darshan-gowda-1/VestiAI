@@ -34,3 +34,19 @@
 - Created shared TypeScript definitions in `packages/shared-types/index.ts`.
 - Configured Docker Compose, Dockerfiles, and Railway deployment specifications.
 - Wrote unit tests for health endpoints, prompt generation, and AI provider interfaces.
+
+## [2026-11-25 19:50] - Full Audit, End-to-End Pipeline Fixes & Luxury Atelier UI Redesign
+- **Audit & Root-Cause Fixes**:
+  - Replaced fake client-side stub in `TryOnStudio.tsx` with real backend pipeline: guest/user JWT auth -> consent recording -> EXIF-normalized upload -> FastAPI `BackgroundTasks` / Celery execution -> live polling -> result URL display.
+  - Added portable SQLAlchemy `Uuid` types (`models/*.py`) and SQLite `aiosqlite` local fallback + auto `init_db()` & editorial garment seeding so local development works out-of-the-box without Docker, while staying 100% PostgreSQL compatible.
+  - Upgraded `storage/r2.py` to `UnifiedStorage` supporting Cloudflare R2 in production and safe local disk storage + `/api/v1/storage/...` serving in dev.
+  - Enhanced `DecartProvider` with Pillow RGB/JPEG normalization and strict output image verification.
+  - Added missing `/api/v1/users/me`, `/api/v1/auth/guest`, `/api/v1/users/consent`, `/api/v1/system/status`, `/api/v1/admin/analytics`, and `GET/DELETE /api/v1/uploads`.
+- **Editorial Web Redesign**:
+  - Removed all AI emojis and generic purple gradients; redesigned around a luxury fashion atelier aesthetic (warm alabaster `#FAF8F5`, deep charcoal ink, terracotta bronze accent `#8A5A44`, `Cormorant Garamond` serif + `Plus Jakarta Sans` + `JetBrains Mono`).
+  - Built interactive pointer-draggable `CompareSlider` component for both Home Hero and Studio results.
+  - Generated cohesive studio photography (`public/images/model-portrait.png`, `model-after.png`, `garment-*.png`).
+  - Wired `/products`, `/login`, `/register`, and `/dashboard` archive to real API endpoints.
+- **Verification**:
+  - Backend `pytest`: 15/15 passed (including `test_full_tryon_pipeline_and_ownership`).
+  - Frontend `npm run build`: Compiled cleanly with zero TypeScript errors across all 12 routes.

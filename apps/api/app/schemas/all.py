@@ -1,5 +1,5 @@
 """
-VestiAI Pydantic Schemas - Auth, TryOn, Product
+VestiAI Pydantic Schemas - Auth, Users, Uploads, TryOn, Product, Admin
 """
 import uuid
 from datetime import datetime
@@ -7,7 +7,7 @@ from typing import Optional, List
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-# ── Auth Schemas ─────────────────────────────────────────────
+# ── Auth & User Schemas ──────────────────────────────────────
 class UserRegister(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
@@ -28,9 +28,40 @@ class TokenResponse(BaseModel):
 class UserResponse(BaseModel):
     id: uuid.UUID
     name: str
-    email: EmailStr
+    email: str
     role: str
     is_active: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConsentCreateRequest(BaseModel):
+    consent_type: str = Field("ai_photo_processing", max_length=50)
+    policy_version: str = Field("1.0.0", max_length=20)
+
+
+class ConsentResponse(BaseModel):
+    id: uuid.UUID
+    consent_type: str
+    policy_version: str
+    accepted_at: datetime
+    revoked_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Upload Schemas ───────────────────────────────────────────
+class UserImageResponse(BaseModel):
+    id: uuid.UUID
+    storage_key: str
+    image_type: str
+    original_filename: Optional[str] = None
+    content_type: str
+    size_bytes: int
+    width: Optional[int] = None
+    height: Optional[int] = None
+    url: Optional[str] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -70,6 +101,8 @@ class TryOnJobResponse(BaseModel):
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     error_message: Optional[str] = None
+    person_url: Optional[str] = None
+    garment_url: Optional[str] = None
     result: Optional[TryOnResultResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -91,6 +124,8 @@ class ProductResponse(BaseModel):
     name: str
     description: Optional[str] = None
     category_id: Optional[uuid.UUID] = None
+    category_slug: Optional[str] = None
+    category_name: Optional[str] = None
     price: Optional[float] = None
     status: str
     images: List[ProductImageResponse] = []

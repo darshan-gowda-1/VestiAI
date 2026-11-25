@@ -1,25 +1,32 @@
 """
-VestiAI API v1 - Image Upload Endpoints
+VestiAI API v1 - Image Upload & Management Endpoints
 """
 import uuid
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from PIL import Image
 from io import BytesIO
+from typing import List
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from PIL import Image, ImageOps
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User, UserImage
+from app.schemas.all import UserImageResponse
 from app.storage.r2 import storage
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+MIN_DIMENSION = 128
 
 
-def validate_image_bytes(data: bytes) -> tuple[int, int, str]:
-    """Validate image bytes, check dimensions, and verify file integrity."""
+def sanitize_and_validate_image(data: bytes) -> tuple[bytes, int, int, str, str]:
+    """
+    Validate image integrity & dimensions, apply EXIF orientation correction,
+    and strip metadata before persisting.
+    """
     if len(data) > settings.max_upload_size_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -29,16 +36,83 @@ def validate_image_bytes(data: bytes) -> tuple[int, int, str]:
     try:
         img = Image.open(BytesIO(data))
         img.verify()
-        # Re-open for size (verify closes or invalidates some attributes)
         img = Image.open(BytesIO(data))
-        width, height = img.size
-        img_format = img.format.lower() if img.format else "jpeg"
-        return width, height, img_format
+        img = ImageOps.exif_transpose(img)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Corrupted or invalid image file",
+            detail="Corrupted or unsupported image file",
         )
+
+    width, height = img.size
+    if width < MIN_DIMENSION or height < MIN_DIMENSION:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Image is too small ({width}x{height}). Minimum {MIN_DIMENSION}x{MIN_DIMENSION}px required.",
+        )
+
+    # Re-encode cleanly to strip EXIF / GPS metadata
+    if img.mode in ("RGBA", "P", "LA"):
+        bg = Image.new("RGB", img.size, (255, 255, 255))
+        if img.mode == "P":
+            img = img.convert("RGBA")
+        bg.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
+        img = bg
+    elif img.mode != "RGB":
+        img = img.convert("RGB")
+
+    output = BytesIO()
+    img.save(output, format="JPEG", quality=92)
+    clean_bytes = output.getvalue()
+    return clean_bytes, width, height, "jpg", "image/jpeg"
+
+
+async def _handle_upload(
+    file: UploadFile,
+    image_type: str,
+    current_user: User,
+    db: AsyncSession,
+) -> dict:
+    if file.content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported format {file.content_type}. Allowed: JPEG, PNG, WebP",
+        )
+
+    raw_data = await file.read()
+    clean_data, width, height, ext, content_type = sanitize_and_validate_image(raw_data)
+
+    image_id = uuid.uuid4()
+    folder = "person-uploads" if image_type == "person" else "garment-uploads"
+    storage_key = f"vestiai/users/{current_user.id}/{folder}/{image_id}.{ext}"
+
+    storage.upload_bytes(storage_key, clean_data, content_type=content_type)
+
+    user_image = UserImage(
+        id=image_id,
+        user_id=current_user.id,
+        storage_key=storage_key,
+        image_type=image_type,
+        original_filename=file.filename,
+        content_type=content_type,
+        size_bytes=len(clean_data),
+        width=width,
+        height=height,
+    )
+    db.add(user_image)
+    await db.flush()
+    await db.refresh(user_image)
+
+    return {
+        "id": str(user_image.id),
+        "storage_key": storage_key,
+        "image_type": image_type,
+        "width": width,
+        "height": height,
+        "content_type": content_type,
+        "size_bytes": len(clean_data),
+        "url": storage.get_access_url(storage_key),
+    }
 
 
 @router.post("/person", status_code=status.HTTP_201_CREATED)
@@ -48,45 +122,7 @@ async def upload_person_image(
     db: AsyncSession = Depends(get_db),
 ):
     """Upload and validate a person photo for virtual try-on."""
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported format {file.content_type}. Allowed: JPEG, PNG, WebP",
-        )
-
-    data = await file.read()
-    width, height, img_format = validate_image_bytes(data)
-
-    image_id = uuid.uuid4()
-    storage_key = f"vestiai/users/{current_user.id}/person-uploads/{image_id}.{img_format}"
-
-    # If R2 is configured, upload bytes
-    if storage.is_configured:
-        storage.upload_bytes(storage_key, data, content_type=file.content_type)
-
-    user_image = UserImage(
-        id=image_id,
-        user_id=current_user.id,
-        storage_key=storage_key,
-        image_type="person",
-        original_filename=file.filename,
-        content_type=file.content_type,
-        size_bytes=len(data),
-        width=width,
-        height=height,
-    )
-    db.add(user_image)
-    await db.flush()
-    await db.refresh(user_image)
-
-    return {
-        "id": str(user_image.id),
-        "storage_key": storage_key,
-        "width": width,
-        "height": height,
-        "content_type": file.content_type,
-        "size_bytes": len(data),
-    }
+    return await _handle_upload(file, "person", current_user, db)
 
 
 @router.post("/garment", status_code=status.HTTP_201_CREATED)
@@ -96,41 +132,50 @@ async def upload_garment_image(
     db: AsyncSession = Depends(get_db),
 ):
     """Upload and validate a garment reference image."""
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported format {file.content_type}. Allowed: JPEG, PNG, WebP",
-        )
+    return await _handle_upload(file, "garment", current_user, db)
 
-    data = await file.read()
-    width, height, img_format = validate_image_bytes(data)
 
-    image_id = uuid.uuid4()
-    storage_key = f"vestiai/users/{current_user.id}/garment-uploads/{image_id}.{img_format}"
-
-    if storage.is_configured:
-        storage.upload_bytes(storage_key, data, content_type=file.content_type)
-
-    user_image = UserImage(
-        id=image_id,
-        user_id=current_user.id,
-        storage_key=storage_key,
-        image_type="garment",
-        original_filename=file.filename,
-        content_type=file.content_type,
-        size_bytes=len(data),
-        width=width,
-        height=height,
+@router.get("", response_model=List[UserImageResponse])
+async def list_user_uploads(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List current user's uploaded person and garment photos."""
+    stmt = (
+        select(UserImage)
+        .where(UserImage.user_id == current_user.id)
+        .order_by(UserImage.created_at.desc())
     )
-    db.add(user_image)
-    await db.flush()
-    await db.refresh(user_image)
+    images = (await db.execute(stmt)).scalars().all()
+    return [
+        UserImageResponse(
+            id=img.id,
+            storage_key=img.storage_key,
+            image_type=img.image_type,
+            original_filename=img.original_filename,
+            content_type=img.content_type,
+            size_bytes=img.size_bytes,
+            width=img.width,
+            height=img.height,
+            url=storage.get_access_url(img.storage_key),
+            created_at=img.created_at,
+        )
+        for img in images
+    ]
 
-    return {
-        "id": str(user_image.id),
-        "storage_key": storage_key,
-        "width": width,
-        "height": height,
-        "content_type": file.content_type,
-        "size_bytes": len(data),
-    }
+
+@router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user_upload(
+    image_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an uploaded image with strict ownership check."""
+    stmt = select(UserImage).where(UserImage.id == image_id, UserImage.user_id == current_user.id)
+    img = (await db.execute(stmt)).scalar_one_or_none()
+    if not img:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    storage.delete_object(img.storage_key)
+    await db.delete(img)
+    return None

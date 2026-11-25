@@ -7,13 +7,11 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
-    Enum,
     ForeignKey,
     Integer,
     String,
-    Text,
+    Uuid,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -26,11 +24,11 @@ def utcnow():
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(255), nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(20), default="user", nullable=False)  # 'user', 'admin'
+    role = Column(String(20), default="user", nullable=False)  # 'user', 'admin', 'guest'
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -44,8 +42,8 @@ class User(Base):
 class UserImage(Base):
     __tablename__ = "user_images"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     storage_key = Column(String(500), nullable=False)
     image_type = Column(String(20), nullable=False)  # 'person', 'garment'
     original_filename = Column(String(255), nullable=True)
@@ -62,10 +60,10 @@ class UserImage(Base):
 class ConsentRecord(Base):
     __tablename__ = "consent_records"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    consent_type = Column(String(50), nullable=False)  # e.g., 'ai_photo_processing'
-    policy_version = Column(String(20), nullable=False)  # e.g., '1.0.0'
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    consent_type = Column(String(50), nullable=False)
+    policy_version = Column(String(20), nullable=False)
     accepted_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
 

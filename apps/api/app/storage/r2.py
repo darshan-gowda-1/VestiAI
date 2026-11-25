@@ -1,20 +1,26 @@
 """
-VestiAI Storage - Cloudflare R2 (S3-compatible) Storage Adapter
+VestiAI Storage - Cloudflare R2 with Local Development Fallback
 """
 import logging
+from pathlib import Path
 from typing import Optional
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from app.core.config import settings
-
+from app.core.config import settings, API_DIR, ROOT_DIR
 
 logger = logging.getLogger("vestiai.storage")
 
+LOCAL_STORAGE_DIR = API_DIR / ".local_storage"
+SAMPLES_DIR = ROOT_DIR / "apps" / "web" / "public" / "images"
 
-class R2Storage:
-    """Cloudflare R2 storage client with signed URLs and prefix isolation."""
+
+class UnifiedStorage:
+    """
+    Storage adapter using Cloudflare R2 in production and safe local disk
+    storage during local development when R2 credentials are absent.
+    """
 
     def __init__(
         self,
@@ -35,7 +41,12 @@ class R2Storage:
         )
 
         self._client = None
-        if self.access_key_id and self.secret_access_key and self.endpoint_url:
+        if (
+            self.access_key_id
+            and self.secret_access_key
+            and self.endpoint_url
+            and self.access_key_id != "replace_me"
+        ):
             self._client = boto3.client(
                 "s3",
                 endpoint_url=self.endpoint_url,
@@ -45,11 +56,46 @@ class R2Storage:
                 region_name="auto",
             )
         else:
-            logger.warning("R2Storage initialized without credentials — signed URLs will not function")
+            LOCAL_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+            logger.info("Using local disk storage fallback at %s", LOCAL_STORAGE_DIR)
+
+    @property
+    def is_r2_configured(self) -> bool:
+        return self._client is not None
 
     @property
     def is_configured(self) -> bool:
-        return self._client is not None
+        # Always configured (either R2 or local dev disk)
+        return True
+
+    def _resolve_local_path(self, storage_key: str) -> Path:
+        """Resolve a storage key safely inside LOCAL_STORAGE_DIR or SAMPLES_DIR."""
+        clean_key = storage_key.lstrip("/").replace("\\", "/")
+        if ".." in Path(clean_key).parts:
+            raise ValueError("Invalid storage key path")
+
+        if clean_key.startswith("samples/"):
+            sample_name = clean_key.removeprefix("samples/")
+            target = (SAMPLES_DIR / sample_name).resolve()
+            if not str(target).startswith(str(SAMPLES_DIR.resolve())):
+                raise ValueError("Invalid sample path")
+            return target
+
+        target = (LOCAL_STORAGE_DIR / clean_key).resolve()
+        if not str(target).startswith(str(LOCAL_STORAGE_DIR.resolve())):
+            raise ValueError("Path traversal detected")
+        return target
+
+    def get_access_url(self, storage_key: str, expires_in_seconds: int = 3600) -> str:
+        """Return a signed R2 URL or a local backend serving URL."""
+        if storage_key.startswith("samples/"):
+            sample_name = storage_key.removeprefix("samples/")
+            return f"/images/{sample_name}"
+
+        if self._client:
+            return self.generate_signed_download_url(storage_key, expires_in_seconds)
+
+        return f"{settings.BACKEND_URL}/api/v1/storage/{storage_key}"
 
     def generate_signed_upload_url(
         self,
@@ -57,36 +103,27 @@ class R2Storage:
         content_type: str = "image/jpeg",
         expires_in_seconds: int = 3600,
     ) -> str:
-        """Generate a pre-signed URL for direct browser uploads to R2."""
         if not self._client:
             raise RuntimeError("R2 storage credentials not configured")
-
-        try:
-            url = self._client.generate_presigned_url(
-                ClientMethod="put_object",
-                Params={
-                    "Bucket": self.bucket_name,
-                    "Key": storage_key,
-                    "ContentType": content_type,
-                },
-                ExpiresIn=expires_in_seconds,
-            )
-            return url
-        except ClientError as e:
-            logger.error("Failed to generate signed upload URL: %s", e)
-            raise
+        return self._client.generate_presigned_url(
+            ClientMethod="put_object",
+            Params={
+                "Bucket": self.bucket_name,
+                "Key": storage_key,
+                "ContentType": content_type,
+            },
+            ExpiresIn=expires_in_seconds,
+        )
 
     def generate_signed_download_url(
         self,
         storage_key: str,
         expires_in_seconds: int = 3600,
     ) -> str:
-        """Generate a pre-signed URL for private image viewing/downloading."""
         if not self._client:
-            raise RuntimeError("R2 storage credentials not configured")
-
+            return self.get_access_url(storage_key, expires_in_seconds)
         try:
-            url = self._client.generate_presigned_url(
+            return self._client.generate_presigned_url(
                 ClientMethod="get_object",
                 Params={
                     "Bucket": self.bucket_name,
@@ -94,7 +131,6 @@ class R2Storage:
                 },
                 ExpiresIn=expires_in_seconds,
             )
-            return url
         except ClientError as e:
             logger.error("Failed to generate signed download URL: %s", e)
             raise
@@ -105,54 +141,63 @@ class R2Storage:
         data: bytes,
         content_type: str = "image/jpeg",
     ) -> str:
-        """Upload image bytes directly from backend (e.g. AI generated result)."""
-        if not self._client:
-            raise RuntimeError("R2 storage credentials not configured")
+        if self._client:
+            try:
+                self._client.put_object(
+                    Bucket=self.bucket_name,
+                    Key=storage_key,
+                    Body=data,
+                    ContentType=content_type,
+                )
+                logger.info("Uploaded %d bytes to R2: %s", len(data), storage_key)
+                return storage_key
+            except ClientError as e:
+                logger.error("Failed to upload bytes to R2: %s", e)
+                raise
 
-        try:
-            self._client.put_object(
-                Bucket=self.bucket_name,
-                Key=storage_key,
-                Body=data,
-                ContentType=content_type,
-            )
-            logger.info("Uploaded %d bytes to R2: %s", len(data), storage_key)
-            return storage_key
-        except ClientError as e:
-            logger.error("Failed to upload bytes to R2: %s", e)
-            raise
+        path = self._resolve_local_path(storage_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        logger.info("Saved %d bytes to local storage: %s", len(data), storage_key)
+        return storage_key
 
     def download_bytes(self, storage_key: str) -> bytes:
-        """Download image bytes to pass to AI provider."""
-        if not self._client:
-            raise RuntimeError("R2 storage credentials not configured")
+        if self._client and not storage_key.startswith("samples/"):
+            try:
+                response = self._client.get_object(
+                    Bucket=self.bucket_name,
+                    Key=storage_key,
+                )
+                return response["Body"].read()
+            except ClientError as e:
+                logger.error("Failed to download bytes from R2: %s", e)
+                raise
 
-        try:
-            response = self._client.get_object(
-                Bucket=self.bucket_name,
-                Key=storage_key,
-            )
-            return response["Body"].read()
-        except ClientError as e:
-            logger.error("Failed to download bytes from R2: %s", e)
-            raise
+        path = self._resolve_local_path(storage_key)
+        if not path.exists():
+            raise FileNotFoundError(f"Stored object not found: {storage_key}")
+        return path.read_bytes()
 
     def delete_object(self, storage_key: str) -> bool:
-        """Delete an object from R2."""
-        if not self._client:
-            raise RuntimeError("R2 storage credentials not configured")
+        if self._client:
+            try:
+                self._client.delete_object(
+                    Bucket=self.bucket_name,
+                    Key=storage_key,
+                )
+                return True
+            except ClientError as e:
+                logger.error("Failed to delete object from R2: %s", e)
+                return False
 
         try:
-            self._client.delete_object(
-                Bucket=self.bucket_name,
-                Key=storage_key,
-            )
-            logger.info("Deleted object from R2: %s", storage_key)
-            return True
-        except ClientError as e:
-            logger.error("Failed to delete object from R2: %s", e)
-            return False
+            path = self._resolve_local_path(storage_key)
+            if path.exists() and not storage_key.startswith("samples/"):
+                path.unlink()
+                return True
+        except Exception as e:
+            logger.error("Failed to delete local object: %s", e)
+        return False
 
 
-# Singleton instance
-storage = R2Storage()
+storage = UnifiedStorage()

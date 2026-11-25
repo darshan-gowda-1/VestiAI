@@ -49,6 +49,7 @@ logs/
 # Database
 *.sqlite3
 *.db
+.local_storage/
 
 # Alembic
 alembic/versions/*.pyc

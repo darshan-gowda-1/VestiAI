@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 
 export const metadata = {
   title: "Privacy Policy — VestiAI",
@@ -7,64 +8,48 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-lg">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="text-2xl font-bold tracking-tight">
-            Vesti<span className="text-brand">AI</span>
-          </Link>
-          <Link href="/studio" className="text-sm font-medium text-brand hover:underline">
-            Open Studio →
-          </Link>
-        </div>
-      </header>
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <Navbar />
 
-      <main className="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-        <h1 className="text-4xl font-bold tracking-tight">Privacy Policy</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Last updated: November 2026</p>
+      <main className="mx-auto max-w-3xl flex-1 px-5 py-16 sm:px-8">
+        <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+          Governance · v1.0.0
+        </p>
+        <h1 className="mt-2 font-serif text-4xl font-normal tracking-tight">
+          Privacy &amp; Image Retention
+        </h1>
 
-        <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
-          <section>
-            <h2 className="text-lg font-semibold text-foreground">1. Introduction</h2>
+        <div className="mt-10 space-y-8 text-sm leading-relaxed text-muted-foreground">
+          <section className="border-t border-border pt-6">
+            <h2 className="font-serif text-xl font-medium text-foreground">
+              1. Photographic Data Handling
+            </h2>
             <p className="mt-2">
-              VestiAI (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) provides an AI-powered virtual try-on platform. We are committed to being transparent about how we process, store, and protect your personal photographs and data.
+              Customer portraits and garment references are treated as sensitive personal media. Uploads are stripped of EXIF and GPS location metadata before storage and isolated per user account.
             </p>
           </section>
 
-          <section>
-            <h2 className="text-lg font-semibold text-foreground">2. Photographic Data We Collect</h2>
+          <section className="border-t border-border pt-6">
+            <h2 className="font-serif text-xl font-medium text-foreground">
+              2. Third-Party AI Processing (Decart)
+            </h2>
             <p className="mt-2">
-              When you use VestiAI, you may upload photographs of yourself (&quot;Person Images&quot;) and clothing reference images (&quot;Garment Images&quot;). These images are stored securely in private cloud storage and are only accessible by you when signed into your account.
+              To synthesize virtual fittings, VestiAI transmits your uploaded portrait and garment image to <strong>Decart</strong> via the <strong>Lucy Image 2 API</strong>. Explicit consent is recorded prior to submission.
             </p>
           </section>
 
-          <section>
-            <h2 className="text-lg font-semibold text-foreground">3. Third-Party AI Processing (Decart)</h2>
+          <section className="border-t border-border pt-6">
+            <h2 className="font-serif text-xl font-medium text-foreground">
+              3. Private Storage &amp; Deletion Rights
+            </h2>
             <p className="mt-2">
-              To provide virtual try-on editing, VestiAI transmits your uploaded person photograph and garment reference to <strong>Decart Inc.</strong> via the <strong>Lucy Image 2 API</strong>.
-            </p>
-            <div className="mt-3 rounded-xl border border-border bg-muted/30 p-4">
-              <p className="text-xs">
-                <strong>Important Notice:</strong> We require your explicit consent before your photograph is transmitted to Decart. Generated try-on results are synthesized by AI and returned to our secure storage.
-              </p>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="text-lg font-semibold text-foreground">4. Storage &amp; Security</h2>
-            <p className="mt-2">
-              Images are stored in private Cloudflare R2 buckets with pre-signed, short-lived URLs. We never store raw passwords (all passwords are cryptographic hashes using bcrypt) and we enforce strict access control so no customer can view another customer&apos;s images.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-lg font-semibold text-foreground">5. Your Deletion Rights</h2>
-            <p className="mt-2">
-              You can delete any try-on result or uploaded photo at any time from your account dashboard. Deleting an image permanently removes it from our database and cloud storage.
+              Images are stored in private Cloudflare R2 buckets accessed via expiring signed URLs. You may permanently remove any uploaded portrait or generated result from the Archive at any time.
             </p>
           </section>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

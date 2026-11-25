@@ -5,6 +5,61 @@
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ProductItem {
+  id: string;
+  name: string;
+  description?: string;
+  category_id?: string;
+  category_slug?: string;
+  category_name?: string;
+  price?: number;
+  status: string;
+  images: { id: string; storage_key: string; is_primary: boolean; url?: string }[];
+}
+
+export interface TryOnJobItem {
+  id: string;
+  user_id: string;
+  person_image_id: string;
+  garment_image_id?: string;
+  product_id?: string;
+  category: string;
+  status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+  provider: string;
+  model_name: string;
+  resolution: string;
+  queued_at: string;
+  started_at?: string;
+  completed_at?: string;
+  error_message?: string;
+  person_url?: string;
+  garment_url?: string;
+  result?: {
+    id: string;
+    result_storage_key: string;
+    result_url?: string;
+    generation_time_ms?: number;
+    created_at: string;
+  };
+}
+
+export interface SystemStatus {
+  decart_configured: boolean;
+  allow_mock_provider: boolean;
+  storage_mode: string;
+  database_mode: string;
+  model: string;
+}
+
 class ApiClient {
   private token: string | null = null;
 
@@ -32,6 +87,13 @@ class ApiClient {
     return this.token;
   }
 
+  async ensureSession(): Promise<string> {
+    const existing = this.getToken();
+    if (existing) return existing;
+    const guest = await this.auth.guest();
+    return guest.access_token;
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
@@ -55,12 +117,16 @@ class ApiClient {
     });
 
     if (!res.ok) {
-      let errorMessage = `HTTP error ${res.status}`;
+      let errorMessage = `Request failed (${res.status})`;
       try {
         const errorData = await res.json();
         errorMessage = errorData.detail || errorMessage;
       } catch {
-        // Fallback to status text
+        // fallback
+      }
+      if (res.status === 401 && typeof window !== "undefined") {
+        // Clear stale/invalid token if unauthorized
+        this.setToken(null);
       }
       throw new Error(errorMessage);
     }
@@ -72,22 +138,30 @@ class ApiClient {
     return res.json();
   }
 
-  // ── Auth ──────────────────────────────────────────────────
+  system = {
+    status: () => this.request<SystemStatus>("/system/status"),
+  };
+
   auth = {
     register: (data: { name: string; email: string; password: string }) =>
-      this.request("/auth/register", {
+      this.request<UserProfile>("/auth/register", {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
     login: async (data: { email: string; password: string }) => {
-      const res = await this.request<{ access_token: string }>(
-        "/auth/login",
-        {
-          method: "POST",
-          body: JSON.stringify(data),
-        }
-      );
+      const res = await this.request<{ access_token: string }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+      this.setToken(res.access_token);
+      return res;
+    },
+
+    guest: async () => {
+      const res = await this.request<{ access_token: string }>("/auth/guest", {
+        method: "POST",
+      });
       this.setToken(res.access_token);
       return res;
     },
@@ -97,43 +171,60 @@ class ApiClient {
     },
   };
 
-  // ── Products ──────────────────────────────────────────────
+  users = {
+    me: () => this.request<UserProfile>("/users/me"),
+    recordConsent: (policyVersion = "1.0.0") =>
+      this.request("/users/consent", {
+        method: "POST",
+        body: JSON.stringify({
+          consent_type: "ai_photo_processing",
+          policy_version: policyVersion,
+        }),
+      }),
+  };
+
   products = {
     list: (category?: string, search?: string) => {
       const params = new URLSearchParams();
-      if (category) params.append("category_slug", category);
+      if (category && category !== "all") params.append("category_slug", category);
       if (search) params.append("search", search);
       const query = params.toString() ? `?${params.toString()}` : "";
-      return this.request(`/products${query}`);
+      return this.request<ProductItem[]>(`/products${query}`);
     },
 
-    get: (id: string) => this.request(`/products/${id}`),
+    get: (id: string) => this.request<ProductItem>(`/products/${id}`),
 
-    categories: () => this.request("/products/categories"),
+    categories: () =>
+      this.request<{ id: string; name: string; slug: string; description?: string }[]>(
+        "/products/categories"
+      ),
   };
 
-  // ── Uploads ───────────────────────────────────────────────
   uploads = {
     uploadPerson: (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
-      return this.request("/uploads/person", {
-        method: "POST",
-        body: formData,
-      });
+      return this.request<{ id: string; storage_key: string; url: string; width: number; height: number }>(
+        "/uploads/person",
+        { method: "POST", body: formData }
+      );
     },
 
     uploadGarment: (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
-      return this.request("/uploads/garment", {
-        method: "POST",
-        body: formData,
-      });
+      return this.request<{ id: string; storage_key: string; url: string; width: number; height: number }>(
+        "/uploads/garment",
+        { method: "POST", body: formData }
+      );
     },
+
+    list: () => this.request<any[]>("/uploads"),
+
+    delete: (id: string) =>
+      this.request(`/uploads/${id}`, { method: "DELETE" }),
   };
 
-  // ── Try-On ────────────────────────────────────────────────
   tryons = {
     create: (data: {
       person_image_id: string;
@@ -142,46 +233,35 @@ class ApiClient {
       category: string;
       resolution?: "480p" | "720p";
     }) =>
-      this.request("/tryons", {
+      this.request<TryOnJobItem>("/tryons", {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
-    get: (id: string) => this.request(`/tryons/${id}`),
+    get: (id: string) => this.request<TryOnJobItem>(`/tryons/${id}`),
 
     list: (limit = 20, offset = 0) =>
-      this.request(`/tryons?limit=${limit}&offset=${offset}`),
+      this.request<TryOnJobItem[]>(`/tryons?limit=${limit}&offset=${offset}`),
 
     delete: (id: string) =>
       this.request(`/tryons/${id}`, { method: "DELETE" }),
 
-    /**
-     * Poll a try-on job until completion or failure.
-     * @param jobId UUID of the try-on job
-     * @param onUpdate Callback with each status update
-     * @param intervalMs Polling interval (default 3000ms)
-     * @param timeoutMs Maximum polling duration (default 120000ms / 2 mins)
-     */
     poll: async (
       jobId: string,
-      onUpdate?: (job: any) => void,
-      intervalMs = 3000,
+      onUpdate?: (job: TryOnJobItem) => void,
+      intervalMs = 2000,
       timeoutMs = 120000
-    ): Promise<any> => {
+    ): Promise<TryOnJobItem> => {
       const startTime = Date.now();
-
       while (Date.now() - startTime < timeoutMs) {
-        const job: any = await this.tryons.get(jobId);
+        const job = await this.tryons.get(jobId);
         if (onUpdate) onUpdate(job);
-
-        if (job.status === "completed" || job.status === "failed") {
+        if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") {
           return job;
         }
-
         await new Promise((r) => setTimeout(r, intervalMs));
       }
-
-      throw new Error("Try-on job timed out waiting for AI generation");
+      throw new Error("Try-on request timed out waiting for AI processing");
     },
   };
 }

@@ -2,202 +2,331 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { useSearchParams } from "next/navigation";
+import {
+  AlertCircle,
+  Check,
+  Download,
+  RefreshCw,
+  Upload,
+  X,
+  ArrowRight,
+} from "lucide-react";
+import { api, ProductItem, SystemStatus } from "@/lib/api";
+import { CompareSlider } from "@/components/CompareSlider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
 type Status = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
-const CATEGORIES: { id: Category; label: string; icon: string }[] = [
-  { id: "tshirt", label: "T-Shirt", icon: "👕" },
-  { id: "shirt", label: "Shirt", icon: "👔" },
-  { id: "jacket", label: "Jacket", icon: "🧥" },
-  { id: "dress", label: "Dress", icon: "👗" },
-  { id: "trousers", label: "Trousers", icon: "👖" },
-  { id: "skirt", label: "Skirt", icon: "🩳" },
+const CATEGORIES: { id: Category; label: string }[] = [
+  { id: "tshirt", label: "T-Shirt" },
+  { id: "shirt", label: "Shirt" },
+  { id: "jacket", label: "Jacket" },
+  { id: "dress", label: "Dress" },
+  { id: "trousers", label: "Trousers" },
+  { id: "skirt", label: "Skirt" },
 ];
 
 export default function TryOnStudio() {
+  const searchParams = useSearchParams();
+  const initialProductId = searchParams.get("productId");
+
+  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [catalogue, setCatalogue] = useState<ProductItem[]>([]);
+
   const [personFile, setPersonFile] = useState<File | null>(null);
   const [personPreview, setPersonPreview] = useState<string | null>(null);
 
   const [garmentFile, setGarmentFile] = useState<File | null>(null);
   const [garmentPreview, setGarmentPreview] = useState<string | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
 
-  const [category, setCategory] = useState<Category>("shirt");
+  const [category, setCategory] = useState<Category>("jacket");
   const [resolution, setResolution] = useState<"720p" | "480p">("720p");
+  const [consentAccepted, setConsentAccepted] = useState(false);
 
   const [status, setStatus] = useState<Status>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [compareMode, setCompareMode] = useState<"split" | "result" | "original">("split");
+  const [viewMode, setViewMode] = useState<"slider" | "side" | "result">("slider");
 
   const personInputRef = useRef<HTMLInputElement>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
 
-  // Clean up object URLs on unmount
+  useEffect(() => {
+    api.system.status().then(setSystemStatus).catch(() => null);
+    api.products
+      .list()
+      .then((items) => {
+        setCatalogue(items);
+        if (initialProductId) {
+          const match = items.find((p) => p.id === initialProductId);
+          if (match) {
+            selectCatalogueProduct(match);
+          }
+        }
+      })
+      .catch(() => null);
+  }, [initialProductId]);
+
   useEffect(() => {
     return () => {
-      if (personPreview) URL.revokeObjectURL(personPreview);
-      if (garmentPreview) URL.revokeObjectURL(garmentPreview);
+      if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
+      if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
     };
   }, [personPreview, garmentPreview]);
 
+  const selectCatalogueProduct = (prod: ProductItem) => {
+    setSelectedProduct(prod);
+    setGarmentFile(null);
+    setGarmentPreview(prod.images[0]?.url || null);
+    if (prod.category_slug && CATEGORIES.some((c) => c.id === prod.category_slug)) {
+      setCategory(prod.category_slug as Category);
+    }
+    setError(null);
+  };
+
   const handlePersonSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (personPreview) URL.revokeObjectURL(personPreview);
+    if (!file) return;
+    if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
+    setPersonFile(file);
+    setPersonPreview(URL.createObjectURL(file));
+    setError(null);
+  };
+
+  const handleUseSamplePortrait = async () => {
+    try {
+      const res = await fetch("/images/model-portrait.png");
+      const blob = await res.blob();
+      const file = new File([blob], "sample-portrait.png", { type: "image/png" });
+      if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
       setPersonFile(file);
       setPersonPreview(URL.createObjectURL(file));
       setError(null);
+    } catch {
+      setError("Could not load sample portrait.");
     }
   };
 
   const handleGarmentSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (garmentPreview) URL.revokeObjectURL(garmentPreview);
-      setGarmentFile(file);
-      setGarmentPreview(URL.createObjectURL(file));
-      setError(null);
-    }
+    if (!file) return;
+    if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
+    setSelectedProduct(null);
+    setGarmentFile(file);
+    setGarmentPreview(URL.createObjectURL(file));
+    setError(null);
   };
 
   const handleGenerate = async () => {
-    if (!personFile || !garmentFile) {
-      setError("Please upload both a person photo and a garment reference.");
+    if (!personFile) {
+      setError("Please upload your portrait or load the sample model photo.");
+      return;
+    }
+    if (!garmentFile && !selectedProduct) {
+      setError("Please upload a garment image or choose one from the collection.");
+      return;
+    }
+    if (!consentAccepted) {
+      setError("Please confirm photo-processing consent before generating.");
       return;
     }
 
     try {
       setError(null);
+      setResultUrl(null);
       setStatus("uploading");
-      setStatusMessage("Uploading and validating images...");
+      setStatusMessage("Establishing secure session & uploading images...");
 
-      // For demonstration in local mock mode:
-      // If no auth token, simulate immediate local mock preview
-      if (!api.getToken()) {
-        setStatus("processing");
-        setStatusMessage("Connecting to Decart Lucy Image 2 model...");
+      await api.ensureSession();
+      await api.users.recordConsent("1.0.0");
 
-        await new Promise((r) => setTimeout(r, 2000));
-        setStatusMessage("Generating try-on with realistic folds and shadows...");
-        await new Promise((r) => setTimeout(r, 2500));
+      const personUpload = await api.uploads.uploadPerson(personFile);
 
-        // Use the uploaded garment preview as simulated result in mock preview
-        setResultUrl(personPreview);
-        setStatus("completed");
-        setStatusMessage("Try-on completed successfully!");
-        return;
+      let garmentUploadId: string | undefined;
+      if (garmentFile) {
+        const garmentUpload = await api.uploads.uploadGarment(garmentFile);
+        garmentUploadId = garmentUpload.id;
       }
 
-      // Real API flow with auth
-      const personUpload: any = await api.uploads.uploadPerson(personFile);
-      const garmentUpload: any = await api.uploads.uploadGarment(garmentFile);
-
       setStatus("queued");
-      setStatusMessage("Enqueued for AI generation...");
+      setStatusMessage("Enqueued fitting job...");
 
-      const job: any = await api.tryons.create({
+      const job = await api.tryons.create({
         person_image_id: personUpload.id,
-        garment_image_id: garmentUpload.id,
+        garment_image_id: garmentUploadId,
+        product_id: selectedProduct?.id,
         category,
         resolution,
       });
 
       setStatus("processing");
-      setStatusMessage("Decart Lucy Image 2 is generating your outfit...");
+      setStatusMessage("Synthesizing garment with Decart Lucy Image 2...");
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
-          setStatusMessage("Synthesizing clothing textures and lighting...");
+          setStatusMessage("Rendering fabric drape, folds, and ambient lighting...");
         }
       });
 
-      if (finalJob.status === "completed") {
-        setResultUrl(finalJob.result?.result_url || personPreview);
+      if (finalJob.status === "completed" && finalJob.result?.result_url) {
+        setResultUrl(finalJob.result.result_url);
+        setGenerationTimeMs(finalJob.result.generation_time_ms || null);
         setStatus("completed");
-        setStatusMessage("Generation complete!");
+        setStatusMessage("Fitting complete.");
       } else {
-        throw new Error(finalJob.error_message || "Generation failed");
+        throw new Error(finalJob.error_message || "Generation did not complete.");
       }
     } catch (err: any) {
       setStatus("failed");
-      setError(err.message || "An unexpected error occurred during try-on.");
+      setError(err?.message || "An unexpected error occurred during generation.");
     }
   };
 
   const handleReset = () => {
     setStatus("idle");
     setResultUrl(null);
+    setGenerationTimeMs(null);
     setError(null);
   };
 
+  const readyToGenerate =
+    Boolean(personFile) &&
+    Boolean(garmentFile || selectedProduct) &&
+    consentAccepted &&
+    status === "idle";
+
   return (
     <div className="space-y-8">
-      {/* Studio Header Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-4">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-semibold">Resolution:</span>
-          <div className="flex rounded-lg border border-border p-1">
-            <button
-              onClick={() => setResolution("720p")}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                resolution === "720p"
-                  ? "bg-brand text-white"
-                  : "text-muted-foreground hover:text-foreground"
+      {/* Configuration & Engine Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-6">
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              Resolution
+            </span>
+            <div className="inline-flex border border-border">
+              {(["720p", "480p"] as const).map((res) => (
+                <button
+                  key={res}
+                  type="button"
+                  onClick={() => setResolution(res)}
+                  className={`px-3 py-1 font-mono text-[11px] uppercase transition-colors ${
+                    resolution === res
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {res}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-4 w-px bg-border hidden sm:block" />
+
+          <div className="flex items-center gap-2 font-mono text-[11px]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                systemStatus?.decart_configured
+                  ? "bg-emerald-600"
+                  : systemStatus?.allow_mock_provider
+                  ? "bg-amber-500"
+                  : "bg-destructive"
               }`}
-            >
-              720p (High Quality)
-            </button>
-            <button
-              onClick={() => setResolution("480p")}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                resolution === "480p"
-                  ? "bg-brand text-white"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              480p (Fast)
-            </button>
+            />
+            <span className="text-muted-foreground">
+              {systemStatus?.decart_configured
+                ? "Decart Lucy Image 2 · Live"
+                : systemStatus?.allow_mock_provider
+                ? "Local Mock Mode Active"
+                : "Decart API Key Required"}
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="inline-block h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-          Decart Lucy Image 2 Ready
-        </div>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
+        >
+          <span>View Archive</span>
+          <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </Link>
       </div>
 
-      {error && (
-        <div className="rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
-          <span className="font-semibold">Error: </span>
-          {error}
+      {/* Missing API Key Honest Banner */}
+      {systemStatus && !systemStatus.decart_configured && !systemStatus.allow_mock_provider && (
+        <div className="flex items-start gap-3 border border-accent/40 bg-surface px-5 py-4 text-xs">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
+          <div className="space-y-1">
+            <p className="font-medium text-foreground">
+              Decart API Key Not Configured
+            </p>
+            <p className="text-muted-foreground leading-relaxed">
+              To generate real virtual try-on imagery with Lucy Image 2, add{" "}
+              <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[11px]">
+                DECART_API_KEY=your_key
+              </code>{" "}
+              to <code className="font-mono">.env</code> and restart the FastAPI backend.
+            </p>
+          </div>
         </div>
       )}
 
-      {/* 3-Column Studio Grid */}
-      <div className="grid gap-8 lg:grid-cols-3">
-        {/* Step 1: Person Photo */}
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">
-                1
-              </span>
-              <h2 className="text-base font-semibold">Your Photo</h2>
+      {error && (
+        <div className="flex items-start justify-between gap-4 border border-destructive/50 bg-destructive/5 px-5 py-4 text-xs text-destructive">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span>{error}</span>
+          </div>
+          {status === "failed" && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] underline underline-offset-4"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Three-Column Workbench */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Column 1: Portrait */}
+        <div className="lg:col-span-4 flex flex-col border border-border bg-card p-6">
+          <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-xs text-accent">01</span>
+              <h2 className="font-serif text-xl font-medium">Portrait</h2>
             </div>
-            {personPreview && (
-              <button
-                onClick={() => {
-                  setPersonFile(null);
-                  setPersonPreview(null);
-                }}
-                className="text-xs text-destructive hover:underline"
-              >
-                Remove
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {!personPreview && (
+                <button
+                  type="button"
+                  onClick={handleUseSamplePortrait}
+                  className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent hover:underline"
+                >
+                  Use Sample
+                </button>
+              )}
+              {personPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPersonFile(null);
+                    setPersonPreview(null);
+                  }}
+                  className="text-muted-foreground hover:text-destructive"
+                  aria-label="Remove portrait"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              )}
+            </div>
           </div>
 
           <input
@@ -209,56 +338,56 @@ export default function TryOnStudio() {
           />
 
           {personPreview ? (
-            <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-black">
+            <div className="relative aspect-[3/4] overflow-hidden border border-border bg-surface">
               <img
                 src={personPreview}
-                alt="Person photo"
+                alt="Uploaded portrait"
                 className="h-full w-full object-cover"
               />
               <button
+                type="button"
                 onClick={() => personInputRef.current?.click()}
-                className="absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-black"
+                className="absolute bottom-3 right-3 border border-white/30 bg-black/75 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-white backdrop-blur-sm hover:bg-black"
               >
-                Change Photo
+                Replace
               </button>
             </div>
           ) : (
-            <div
+            <button
+              type="button"
               onClick={() => personInputRef.current?.click()}
-              className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/30 p-6 text-center transition-all hover:border-brand/50 hover:bg-muted/50"
+              className="flex aspect-[3/4] w-full flex-col items-center justify-center border border-dashed border-border bg-surface/50 p-8 text-center transition-colors hover:border-foreground/50 hover:bg-surface"
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand/10 text-2xl">
-                📸
-              </div>
-              <p className="mt-3 text-sm font-semibold">Click to upload photo</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Front-facing, well-lit photo with full or upper body visible.
+              <Upload className="h-6 w-6 text-muted-foreground" strokeWidth={1.25} />
+              <p className="mt-4 text-xs font-medium uppercase tracking-[0.14em]">
+                Upload Portrait
               </p>
-              <p className="mt-4 rounded-md border border-border bg-background px-3 py-1 text-[11px] text-muted-foreground">
-                JPEG, PNG, WebP · Max 10MB
+              <p className="mt-2 max-w-[200px] text-[11px] leading-relaxed text-muted-foreground">
+                Clear, front-facing photograph in natural light. JPEG, PNG, or WebP up to 10MB.
               </p>
-            </div>
+            </button>
           )}
         </div>
 
-        {/* Step 2: Garment Reference */}
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">
-                2
-              </span>
-              <h2 className="text-base font-semibold">Garment Reference</h2>
+        {/* Column 2: Garment */}
+        <div className="lg:col-span-4 flex flex-col border border-border bg-card p-6">
+          <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-xs text-accent">02</span>
+              <h2 className="font-serif text-xl font-medium">Garment</h2>
             </div>
             {garmentPreview && (
               <button
+                type="button"
                 onClick={() => {
                   setGarmentFile(null);
+                  setSelectedProduct(null);
                   setGarmentPreview(null);
                 }}
-                className="text-xs text-destructive hover:underline"
+                className="text-muted-foreground hover:text-destructive"
+                aria-label="Remove garment"
               >
-                Remove
+                <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -272,197 +401,236 @@ export default function TryOnStudio() {
           />
 
           {garmentPreview ? (
-            <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-black">
+            <div className="relative aspect-[3/4] overflow-hidden border border-border bg-surface">
               <img
                 src={garmentPreview}
                 alt="Garment reference"
                 className="h-full w-full object-cover"
               />
+              {selectedProduct && (
+                <div className="absolute inset-x-0 bottom-0 border-t border-border bg-background/90 px-3 py-2 backdrop-blur-sm">
+                  <p className="font-serif text-sm font-medium truncate">
+                    {selectedProduct.name}
+                  </p>
+                </div>
+              )}
               <button
+                type="button"
                 onClick={() => garmentInputRef.current?.click()}
-                className="absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-black"
+                className="absolute top-3 right-3 border border-white/30 bg-black/75 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white backdrop-blur-sm hover:bg-black"
               >
-                Change Garment
+                Upload Custom
               </button>
             </div>
           ) : (
-            <div
+            <button
+              type="button"
               onClick={() => garmentInputRef.current?.click()}
-              className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/30 p-6 text-center transition-all hover:border-brand/50 hover:bg-muted/50"
+              className="flex aspect-[3/4] w-full flex-col items-center justify-center border border-dashed border-border bg-surface/50 p-8 text-center transition-colors hover:border-foreground/50 hover:bg-surface"
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand/10 text-2xl">
-                👕
-              </div>
-              <p className="mt-3 text-sm font-semibold">Upload garment reference</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Flat-lay or studio photo of the clothing item.
+              <Upload className="h-6 w-6 text-muted-foreground" strokeWidth={1.25} />
+              <p className="mt-4 text-xs font-medium uppercase tracking-[0.14em]">
+                Upload Garment Reference
               </p>
-              <Link
-                href="/products"
-                onClick={(e) => e.stopPropagation()}
-                className="mt-4 text-xs font-medium text-brand hover:underline"
-              >
-                or browse catalogue →
-              </Link>
+              <p className="mt-2 max-w-[200px] text-[11px] leading-relaxed text-muted-foreground">
+                Or pick a curated piece from the quick-select strip below.
+              </p>
+            </button>
+          )}
+
+          {/* Quick-select from seeded catalogue */}
+          {catalogue.length > 0 && (
+            <div className="mt-4">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Collection Quick-Select
+              </p>
+              <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                {catalogue.map((prod) => {
+                  const isSel = selectedProduct?.id === prod.id;
+                  return (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      onClick={() => selectCatalogueProduct(prod)}
+                      className={`shrink-0 border p-1 transition-colors ${
+                        isSel ? "border-accent ring-1 ring-accent" : "border-border hover:border-foreground/40"
+                      }`}
+                      title={prod.name}
+                    >
+                      <img
+                        src={prod.images[0]?.url || "/images/garment-blazer.png"}
+                        alt={prod.name}
+                        className="h-14 w-11 object-cover bg-surface"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* Garment Category */}
+          {/* Category Selector */}
           <div className="mt-4">
-            <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Category
-            </label>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+              Garment Category
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               {CATEGORIES.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => setCategory(c.id)}
-                  className={`rounded-lg border p-2 text-center text-xs transition-all ${
+                  className={`border px-2 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                     category === c.id
-                      ? "border-brand bg-brand/10 font-bold text-brand"
-                      : "border-border hover:bg-muted text-muted-foreground hover:text-foreground"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-transparent text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <span className="text-base">{c.icon}</span>
-                  <div className="mt-0.5">{c.label}</div>
+                  {c.label}
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Step 3: Result & Generation */}
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">
-                3
-              </span>
-              <h2 className="text-base font-semibold">Try-On Result</h2>
+        {/* Column 3: Synthesis Result */}
+        <div className="lg:col-span-4 flex flex-col border border-border bg-card p-6">
+          <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-xs text-accent">03</span>
+              <h2 className="font-serif text-xl font-medium">Synthesis</h2>
             </div>
             {status === "completed" && (
               <button
+                type="button"
                 onClick={handleReset}
-                className="text-xs text-brand hover:underline"
+                className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-accent hover:underline"
               >
-                Try Another
+                <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
+                <span>New Fitting</span>
               </button>
             )}
           </div>
 
-          <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-muted/20">
-            {status === "completed" && resultUrl ? (
-              <div className="h-full w-full">
-                {compareMode === "split" && personPreview ? (
-                  <div className="grid h-full grid-cols-2 gap-1 bg-border">
-                    <div className="relative overflow-hidden bg-black">
-                      <img
-                        src={personPreview}
-                        alt="Original"
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-white">
-                        Original
-                      </span>
-                    </div>
-                    <div className="relative overflow-hidden bg-black">
-                      <img
-                        src={resultUrl}
-                        alt="Try-on Result"
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute bottom-2 left-2 rounded bg-brand/90 px-2 py-0.5 text-[10px] text-white font-medium">
-                        VestiAI Try-On
-                      </span>
-                    </div>
+          <div className="flex-1">
+            {status === "completed" && resultUrl && personPreview ? (
+              <div className="space-y-4">
+                {viewMode === "slider" ? (
+                  <CompareSlider
+                    beforeSrc={personPreview}
+                    afterSrc={resultUrl}
+                    beforeLabel="ORIGINAL"
+                    afterLabel="FITTING"
+                  />
+                ) : viewMode === "side" ? (
+                  <div className="grid aspect-[3/4] grid-cols-2 gap-1 border border-border bg-surface">
+                    <img src={personPreview} alt="Original" className="h-full w-full object-cover" />
+                    <img src={resultUrl} alt="Fitting Result" className="h-full w-full object-cover" />
                   </div>
                 ) : (
-                  <img
-                    src={compareMode === "original" && personPreview ? personPreview : resultUrl}
-                    alt="Result"
-                    className="h-full w-full object-cover"
-                  />
+                  <div className="aspect-[3/4] overflow-hidden border border-border bg-surface">
+                    <img src={resultUrl} alt="Fitting Result" className="h-full w-full object-cover" />
+                  </div>
                 )}
+
+                {/* View Mode Tabs */}
+                <div className="grid grid-cols-3 border border-border font-mono text-[10px] uppercase tracking-[0.14em]">
+                  {(
+                    [
+                      ["slider", "Slider"],
+                      ["side", "Split"],
+                      ["result", "Result"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setViewMode(mode)}
+                      className={`py-2 transition-colors ${
+                        viewMode === mode
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {generationTimeMs && (
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
+                    Synthesized in {(generationTimeMs / 1000).toFixed(1)}s · {resolution}
+                  </p>
+                )}
+
+                <a
+                  href={resultUrl}
+                  download="vestiai-fitting.jpg"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex w-full items-center justify-center gap-2 border border-primary bg-primary py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent"
+                >
+                  <Download className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Download Portrait</span>
+                </a>
               </div>
             ) : status === "uploading" || status === "queued" || status === "processing" ? (
-              <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                <div className="relative h-16 w-16">
-                  <div className="absolute inset-0 rounded-full border-4 border-brand/20" />
-                  <div className="absolute inset-0 rounded-full border-4 border-brand border-t-transparent animate-spin" />
-                </div>
-                <p className="mt-4 text-sm font-semibold capitalize">{status}...</p>
-                <p className="mt-1 text-xs text-muted-foreground">{statusMessage}</p>
+              <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/50 p-8 text-center">
+                <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-accent" />
+                <p className="mt-5 font-mono text-[11px] uppercase tracking-[0.2em] text-foreground">
+                  {status}
+                </p>
+                <p className="mt-2 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
+                  {statusMessage}
+                </p>
               </div>
             ) : (
-              <div className="flex h-full flex-col items-center justify-center p-6 text-center text-muted-foreground">
-                <span className="text-4xl opacity-40">✨</span>
-                <p className="mt-3 text-sm font-medium">Preview will appear here</p>
-                <p className="mt-1 text-xs">
-                  Upload your photo and select a garment to generate your preview.
+              <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/30 p-8 text-center">
+                <p className="font-serif text-xl text-muted-foreground italic">
+                  Awaiting selection
+                </p>
+                <p className="mt-2 max-w-[220px] text-[11px] leading-relaxed text-muted-foreground">
+                  Supply both portrait and garment, confirm processing consent, and initiate synthesis.
                 </p>
               </div>
             )}
           </div>
 
-          {/* Result Controls */}
-          {status === "completed" && resultUrl && (
-            <div className="mt-4 space-y-3">
-              <div className="flex rounded-lg border border-border p-1 text-xs">
-                <button
-                  onClick={() => setCompareMode("split")}
-                  className={`flex-1 rounded py-1 font-medium transition-colors ${
-                    compareMode === "split" ? "bg-muted font-bold text-foreground" : "text-muted-foreground"
-                  }`}
-                >
-                  Side-by-Side
-                </button>
-                <button
-                  onClick={() => setCompareMode("result")}
-                  className={`flex-1 rounded py-1 font-medium transition-colors ${
-                    compareMode === "result" ? "bg-muted font-bold text-foreground" : "text-muted-foreground"
-                  }`}
-                >
-                  Try-On
-                </button>
-                <button
-                  onClick={() => setCompareMode("original")}
-                  className={`flex-1 rounded py-1 font-medium transition-colors ${
-                    compareMode === "original" ? "bg-muted font-bold text-foreground" : "text-muted-foreground"
-                  }`}
-                >
-                  Original
-                </button>
-              </div>
+          {status !== "completed" && (
+            <div className="mt-5 space-y-4">
+              {/* Explicit Consent Checkbox */}
+              <label className="flex items-start gap-2.5 cursor-pointer text-[11px] leading-relaxed text-muted-foreground">
+                <span className="relative mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border border-foreground/40 bg-background">
+                  <input
+                    type="checkbox"
+                    checked={consentAccepted}
+                    onChange={(e) => setConsentAccepted(e.target.checked)}
+                    className="peer sr-only"
+                  />
+                  {consentAccepted && <Check className="h-3 w-3 text-accent" strokeWidth={2.5} />}
+                </span>
+                <span>
+                  I consent to transmitting my portrait to Decart Lucy Image 2 solely for this virtual fitting preview.{" "}
+                  <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+                    Privacy Policy
+                  </Link>
+                </span>
+              </label>
 
-              <a
-                href={resultUrl}
-                download="vestiai-tryon.jpg"
-                className="flex w-full items-center justify-center rounded-full bg-brand px-6 py-2.5 text-xs font-semibold text-white shadow transition-all hover:bg-brand-dark"
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={!readyToGenerate}
+                className={`w-full py-3.5 text-xs font-medium uppercase tracking-[0.18em] transition-colors ${
+                  readyToGenerate
+                    ? "border border-primary bg-primary text-primary-foreground hover:bg-accent hover:border-accent cursor-pointer"
+                    : "border border-border bg-muted text-muted-foreground cursor-not-allowed"
+                }`}
               >
-                Download Result ↓
-              </a>
+                {status === "idle" ? "Generate Fitting Preview" : statusMessage}
+              </button>
             </div>
           )}
-
-          {/* Generate Button */}
-          {status !== "completed" && (
-            <button
-              onClick={handleGenerate}
-              disabled={!personFile || !garmentFile || status !== "idle"}
-              className={`mt-4 w-full rounded-full py-3.5 text-sm font-semibold transition-all shadow-md ${
-                personFile && garmentFile && status === "idle"
-                  ? "bg-brand text-white hover:bg-brand-dark cursor-pointer"
-                  : "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
-              }`}
-            >
-              {status === "idle" ? "Generate Virtual Try-On ✨" : statusMessage}
-            </button>
-          )}
-
-          <p className="mt-3 text-center text-[11px] text-muted-foreground">
-            Results are AI previews powered by Decart Lucy Image 2.
-          </p>
         </div>
       </div>
     </div>

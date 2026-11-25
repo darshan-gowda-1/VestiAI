@@ -1,5 +1,5 @@
 """
-VestiAI Background Try-On Worker Task
+VestiAI Background Try-On Worker Task (Celery + In-Process Async Fallback)
 """
 import asyncio
 import logging
@@ -26,12 +26,11 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
-async def _process_tryon(job_id_str: str):
+async def process_tryon_async(job_id_str: str) -> None:
     """Async execution logic for try-on generation."""
     job_id = uuid.UUID(job_id_str)
 
     async with async_session_factory() as session:
-        # 1. Fetch job and update status to processing
         stmt = select(TryOnJob).where(TryOnJob.id == job_id)
         job = (await session.execute(stmt)).scalar_one_or_none()
         if not job:
@@ -43,50 +42,58 @@ async def _process_tryon(job_id_str: str):
         await session.commit()
 
         try:
-            # 2. Fetch person image record
+            # 1. Load person image bytes
             stmt_p = select(UserImage).where(UserImage.id == job.person_image_id)
             person_img_rec = (await session.execute(stmt_p)).scalar_one_or_none()
             if not person_img_rec:
-                raise ValueError("Person image record not found")
+                raise ValueError("Uploaded person image record not found")
+            person_img_bytes = storage.download_bytes(person_img_rec.storage_key)
 
-            # 3. Fetch garment image record or product
-            garment_img_bytes = b""
+            # 2. Load garment image bytes (from user upload or catalogue product)
+            garment_img_bytes = None
             product_desc = None
+
             if job.garment_image_id:
                 stmt_g = select(UserImage).where(UserImage.id == job.garment_image_id)
                 garment_rec = (await session.execute(stmt_g)).scalar_one_or_none()
-                if garment_rec and storage.is_configured:
-                    garment_img_bytes = storage.download_bytes(garment_rec.storage_key)
-            elif job.product_id:
-                stmt_prod = select(Product).options(selectinload(Product.images)).where(Product.id == job.product_id)
+                if not garment_rec:
+                    raise ValueError("Uploaded garment image record not found")
+                garment_img_bytes = storage.download_bytes(garment_rec.storage_key)
+
+            if job.product_id:
+                stmt_prod = (
+                    select(Product)
+                    .options(selectinload(Product.images))
+                    .where(Product.id == job.product_id)
+                )
                 prod = (await session.execute(stmt_prod)).scalar_one_or_none()
-                if prod:
-                    product_desc = prod.description
-                    if prod.images and storage.is_configured:
-                        garment_img_bytes = storage.download_bytes(prod.images[0].storage_key)
+                if not prod:
+                    raise ValueError("Selected catalogue product not found")
+                product_desc = prod.description
+                if garment_img_bytes is None:
+                    if not prod.images:
+                        raise ValueError("Selected product has no reference image")
+                    garment_img_bytes = storage.download_bytes(prod.images[0].storage_key)
 
-            # Download person image bytes
-            person_img_bytes = b""
-            if storage.is_configured:
-                person_img_bytes = storage.download_bytes(person_img_rec.storage_key)
-            else:
-                # In development without R2, provide placeholder dummy bytes
-                person_img_bytes = b"\xff\xd8\xff" + b"\x00" * 2000
+            if garment_img_bytes is None:
+                raise ValueError("Either a garment image or catalogue product must be provided")
 
-            if not garment_img_bytes:
-                garment_img_bytes = b"\xff\xd8\xff" + b"\x00" * 2000
-
-            # 4. Construct prompt
+            # 3. Build controlled server-side prompt
             prompt = build_prompt(job.category, product_desc)
 
-            # 5. Select provider
-            if settings.DECART_API_KEY:
+            # 4. Select AI provider (never silently fake in production)
+            if settings.decart_configured:
                 provider = DecartProvider()
-            else:
-                logger.warning("No DECART_API_KEY found, using MockProvider for development")
+            elif settings.ALLOW_MOCK_PROVIDER and not settings.is_production:
+                logger.warning("Using MockProvider because ALLOW_MOCK_PROVIDER=true")
                 provider = MockProvider()
+            else:
+                raise RuntimeError(
+                    "DECART_API_KEY is not configured. Add your Decart API key to .env "
+                    "to generate virtual try-ons with Lucy Image 2."
+                )
 
-            # 6. Execute AI generation
+            # 5. Execute AI generation
             res = await provider.generate_tryon(
                 person_image=person_img_bytes,
                 garment_image=garment_img_bytes,
@@ -94,12 +101,11 @@ async def _process_tryon(job_id_str: str):
                 resolution=job.resolution,
             )
 
-            # 7. Upload result to R2
+            # 6. Store generated image
             result_storage_key = f"vestiai/tryons/{job.user_id}/{job.id}/result.jpg"
-            if storage.is_configured:
-                storage.upload_bytes(result_storage_key, res.image_data, content_type="image/jpeg")
+            storage.upload_bytes(result_storage_key, res.image_data, content_type="image/jpeg")
 
-            # 8. Store result and usage record
+            # 7. Record result & usage cost
             tryon_result = TryOnResult(
                 job_id=job.id,
                 result_storage_key=result_storage_key,
@@ -116,13 +122,12 @@ async def _process_tryon(job_id_str: str):
             )
             session.add(usage)
 
-            # 9. Mark job completed
             job.status = "completed"
             job.completed_at = utcnow()
             job.provider = res.provider_name
             job.model_name = res.model_name
             await session.commit()
-            logger.info("TryOn job %s completed successfully", job.id)
+            logger.info("TryOn job %s completed via %s in %sms", job.id, res.provider_name, res.generation_time_ms)
 
         except Exception as exc:
             logger.exception("Failed processing try-on job %s: %s", job.id, exc)
@@ -133,11 +138,7 @@ async def _process_tryon(job_id_str: str):
             await session.commit()
 
 
-@celery_app.task(name="tasks.process_tryon", bind=True, max_retries=2)
+@celery_app.task(name="tasks.process_tryon", bind=True, max_retries=0)
 def process_tryon_task(self, job_id_str: str):
-    """Celery task entry point."""
-    try:
-        asyncio.run(_process_tryon(job_id_str))
-    except Exception as exc:
-        logger.error("Celery task execution failed: %s", exc)
-        raise self.retry(exc=exc, countdown=10)
+    """Celery task entry point (no blind retries to avoid double-billing)."""
+    asyncio.run(process_tryon_async(job_id_str))
