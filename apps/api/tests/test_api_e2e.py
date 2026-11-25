@@ -30,6 +30,9 @@ def test_full_tryon_pipeline_and_ownership():
         # 1. System status & seeded catalogue
         status_res = client.get("/api/v1/system/status")
         assert status_res.status_code == 200
+        status_json = status_res.json()
+        assert status_json["provider_ready"] is True
+        assert status_json["is_free_tier"] is True
 
         prod_res = client.get("/api/v1/products")
         assert prod_res.status_code == 200

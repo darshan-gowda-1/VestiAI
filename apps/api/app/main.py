@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.api.v1.router import api_v1_router
+from app.providers.factory import get_active_provider_metadata
 from app.storage.r2 import storage
 
 
@@ -62,11 +63,15 @@ app.include_router(api_v1_router, prefix="/api/v1")
 @app.get("/health", tags=["health"])
 async def health_check():
     """System health and configuration status."""
+    provider_name, model_name, is_free_tier = get_active_provider_metadata()
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
         "version": "0.2.0",
         "environment": settings.APP_ENV,
+        "provider": provider_name,
+        "model": model_name,
+        "is_free_tier": is_free_tier,
         "decart_configured": settings.decart_configured,
         "storage_mode": "r2" if storage.is_r2_configured else "local",
         "database_mode": "sqlite" if settings.is_sqlite else "postgresql",

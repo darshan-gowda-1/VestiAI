@@ -31,10 +31,10 @@ export default function PrivacyPage() {
 
           <section className="border-t border-border pt-6">
             <h2 className="font-serif text-xl font-medium text-foreground">
-              2. Third-Party AI Processing (Decart)
+              2. AI Inference Processing
             </h2>
             <p className="mt-2">
-              To synthesize virtual fittings, VestiAI transmits your uploaded portrait and garment image to <strong>Decart</strong> via the <strong>Lucy Image 2 API</strong>. Explicit consent is recorded prior to submission.
+              To synthesize virtual fittings at zero cost, VestiAI transmits your uploaded portrait and garment image solely during processing to our open-source VTON inference backends (IDM-VTON / OOTDiffusion on Hugging Face Spaces, or Gemini / Decart if configured). Explicit consent is recorded prior to submission.
             </p>
           </section>
 

@@ -1,0 +1,59 @@
+"""
+VestiAI Shared Image Normalization & Validation Helpers for AI Providers
+"""
+from io import BytesIO
+from typing import Optional
+from PIL import Image, ImageOps
+
+
+def _ensure_rgb(img: Image.Image) -> Image.Image:
+    """Flatten alpha/indexed modes onto a crisp white RGB canvas."""
+    if img.mode in ("RGBA", "P", "LA"):
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        if img.mode == "P":
+            img = img.convert("RGBA")
+        background.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
+        return background
+    if img.mode != "RGB":
+        return img.convert("RGB")
+    return img
+
+
+def normalize_to_jpeg(raw_bytes: bytes, max_dim: int = 2048, quality: int = 92) -> bytes:
+    """Normalize input image (PNG/WebP/EXIF-rotated JPEG) into clean RGB JPEG bytes."""
+    img = Image.open(BytesIO(raw_bytes))
+    img = _ensure_rgb(ImageOps.exif_transpose(img))
+    img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=quality)
+    return buf.getvalue()
+
+
+def validate_and_format_output(
+    data: bytes,
+    provider_label: str = "AI provider",
+    resolution: Optional[str] = None,
+) -> bytes:
+    """
+    Verify provider response bytes decode as a real image and normalize to JPEG.
+    Applies target max bounding dimension when resolution ('480p' or '720p') is specified.
+    """
+    if not data or len(data) < 1000:
+        raise RuntimeError(f"{provider_label} returned an empty or truncated response")
+
+    try:
+        verified = Image.open(BytesIO(data))
+        verified.verify()
+        img = Image.open(BytesIO(data))
+        img = _ensure_rgb(ImageOps.exif_transpose(img))
+    except Exception as exc:
+        raise RuntimeError(f"{provider_label} response is not a valid image: {exc}") from exc
+
+    if resolution == "480p":
+        img.thumbnail((720, 720), Image.Resampling.LANCZOS)
+    elif resolution == "720p":
+        img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+
+    out = BytesIO()
+    img.save(out, format="JPEG", quality=92)
+    return out.getvalue()

@@ -79,6 +79,19 @@
         "Unit tests for health, prompts, and providers written in apps/api/tests/"
       ],
       "passes": true
+    },
+    {
+      "id": "STORY-007",
+      "title": "Replace Decart with free Open VTON providers",
+      "description": "Replace paid Decart API as primary provider with zero-cost Hugging Face VTON engines (IDM-VTON, OOTDiffusion, FASHN-VTON) and optional Gemini free tier, plus free webcam snapshot mode.",
+      "acceptanceCriteria": [
+        "FreeVTONProvider works out-of-the-box with zero paid API keys across all garment categories",
+        "GeminiProvider supported when optional GEMINI_API_KEY is supplied",
+        "Live Mirror supports free Webcam Snapshot Try-On mode when Decart key is absent",
+        "Frontend studio, status indicators, and docs reflect active free VTON engine accurately",
+        "All backend pytest suite and Next.js production build pass with zero errors"
+      ],
+      "passes": true
     }
   ]
 }

@@ -34,7 +34,7 @@ export default function TermsPage() {
               2. AI-Generated Preview Disclaimer
             </h2>
             <p className="mt-2">
-              Virtual fittings are generative approximations powered by Decart Lucy Image 2. VestiAI does not measure body dimensions, simulate fabric physics, or guarantee exact garment fit or colour match in physical reality.
+              Virtual fittings are generative visual previews produced by open virtual try-on diffusion models (IDM-VTON / OOTDiffusion) or configured multimodal providers. VestiAI does not measure body dimensions, simulate fabric physics, or guarantee exact garment fit or colour match in physical reality.
             </p>
           </section>
 

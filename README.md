@@ -1,6 +1,6 @@
 # VestiAI — AI-Powered Virtual Try-On Platform
 
-> Upload your photo. Pick a garment. See yourself wearing it — powered by Decart Lucy Image 2.
+> Upload your photo. Pick a garment. See yourself wearing it — powered for free by Open VTON (IDM-VTON & OOTDiffusion).
 
 ## 🏗️ Architecture
 
@@ -23,8 +23,8 @@
 └─────┘  └───────┘  └────┬────┘
                          │
                    ┌─────▼─────┐
-                   │ Decart AI │
-                   │ Lucy Img 2│
+                   │ Open VTON │
+                   │ Free AI   │
                    └───────────┘
 ```
 

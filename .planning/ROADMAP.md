@@ -32,24 +32,24 @@
 - [x] 4.3 Upload endpoints (/api/v1/uploads/person, /api/v1/uploads/garment)
 - [ ] 4.4 Live R2 bucket verification with credentials
 
-## Phase 5: Lucy Image 2 Integration (Implemented)
-- [x] 5.1 VirtualTryOnProvider abstraction
-- [x] 5.2 DecartProvider (multipart POST to api.decart.ai/v1/generate/lucy-image-2)
-- [x] 5.3 MockProvider for dev/testing
-- [x] 5.4 Category-specific prompt templates with identity preservation
-- [x] 5.5 Unit tests for prompt service and provider interfaces
+## Phase 5: Free Open VTON & Optional Provider Integration (Implemented)
+- [x] 5.1 VirtualTryOnProvider abstraction & Provider Factory (`factory.py`)
+- [x] 5.2 FreeVTONProvider (async Gradio cascade: IDM-VTON, OOTDiffusion, FASHN VTON 1.5 — zero cost)
+- [x] 5.3 GeminiProvider (optional free-tier Google AI Studio editing) & DecartProvider (optional)
+- [x] 5.4 MockProvider for automated CI/unit testing
+- [x] 5.5 Category-specific prompt templates & unit tests for all providers
 
-## Phase 6: Background Processing (Scaffolded)
-- [x] 6.1 Celery app configuration with Redis broker
+## Phase 6: Background Processing (Implemented)
+- [x] 6.1 Celery app configuration with Redis broker + FastAPI BackgroundTasks dev fallback
 - [x] 6.2 Try-on worker task with status state machine
 - [x] 6.3 Frontend polling helper with timeout handling
 
-## Phase 7: Catalogue & Customer Dashboard (Next)
+## Phase 7: Catalogue, Mirror & Customer Dashboard (Completed)
 - [x] 7.1 Catalogue browsing page & category filters
-- [ ] 7.2 Customer try-on history dashboard
-- [ ] 7.3 Admin product creation and management
+- [x] 7.2 Customer try-on history archive dashboard (`/dashboard`)
+- [x] 7.3 Free Webcam Fitting Mirror (`/live`) & editorial UI redesign
 
-## Phase 8: Testing & Quality Evaluation (Next)
-- [x] 8.1 Backend unit tests (health, prompts, providers)
-- [x] 8.2 Frontend build verification
-- [ ] 8.3 Real Decart provider evaluation with benchmark dataset
+## Phase 8: Testing & Quality Evaluation (Completed)
+- [x] 8.1 Backend pytest suite (23 tests: E2E pipeline, health, prompts, FreeVTON/Gemini/Decart providers, security)
+- [x] 8.2 Frontend ESLint & production build verification
+- [x] 8.3 Live inference check across editorial sample assets via Hugging Face Open VTON Spaces

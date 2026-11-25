@@ -1,7 +1,7 @@
 # VestiAI System Architecture
 
 ## Overview
-VestiAI is an AI-powered virtual try-on e-commerce platform. Customers upload a photo of themselves, select a garment, and VestiAI generates an edited image showing them wearing that garment using **Decart Lucy Image 2**.
+VestiAI is an AI-powered virtual try-on e-commerce platform. Customers upload a photo of themselves, select a garment, and VestiAI generates an edited image showing them wearing that garment using zero-cost **Open VTON** models (**IDM-VTON**, **OOTDiffusion**, and optional **Gemini Image Editing**).
 
 ## System Design
 
@@ -21,7 +21,7 @@ VestiAI is an AI-powered virtual try-on e-commerce platform. Customers upload a 
 │       │             │            │               │            │
 │  ┌────▼─────────────▼────────────▼───────────────▼──────┐    │
 │  │              Provider Abstraction Layer                │    │
-│  │    DecartProvider  │  MockProvider  │  FutureProvider  │    │
+│  │   FreeVTONProvider  │  GeminiProvider  │  MockProvider │    │
 │  └───────────────────────────────────────────────────────┘    │
 └──┬───────────────┬──────────────────────────┬────────────────┘
    │               │                          │
@@ -30,8 +30,8 @@ PostgreSQL    Cloudflare R2             Redis + Celery
 (Metadata)    (Image Files)             (Job Queue)
                                              │
                                              ▼
-                                     Decart Lucy Image 2
-                                     (AI Generation API)
+                                    IDM-VTON / OOTDiffusion
+                                     (Free VTON Inference)
 ```
 
 ## Component Responsibilities
@@ -76,11 +76,12 @@ PostgreSQL    Cloudflare R2             Redis + Celery
 - Retry logic for transient failures
 - Timeout handling
 
-### AI Provider (Decart Lucy Image 2)
-- POST https://api.decart.ai/v1/generate/lucy-image-2
-- Multipart: person image + garment reference + prompt
-- API key kept server-side only
-- Response: generated image bytes
+### AI Providers (Open VTON Default + Optional Gemini / Decart)
+- `FreeVTONProvider` (Default, \$0.00): Async Gradio REST + SSE cascade over Hugging Face Spaces (`yisol/IDM-VTON`, `Nymbo/Virtual-Try-On`, `levihsu/OOTDiffusion`, `fashn-ai/fashn-vton-1.5`)
+- `GeminiProvider` (Optional): Multimodal editing via Google AI Studio (`GEMINI_API_KEY`)
+- `DecartProvider` (Optional): Multipart POST to `api.decart.ai/v1/generate/lucy-image-2`
+- Any optional API keys kept strictly server-side
+- Response: normalized JPEG image bytes
 
 ## Security Architecture
 - API key never exposed to browser
@@ -101,7 +102,7 @@ PostgreSQL    Cloudflare R2             Redis + Celery
 5. Celery worker picks up job
 6. Worker loads images from R2
 7. Worker builds prompt (base + category + product description)
-8. Worker sends multipart request to Decart API
+8. Worker dispatches portrait, garment reference, and prompt to the active AI provider (`FreeVTONProvider` by default, or configured `GeminiProvider` / `DecartProvider`)
 9. Worker validates response as valid image
 10. Worker uploads result to R2
 11. Worker updates job record (status: completed, result_url, cost, timing)

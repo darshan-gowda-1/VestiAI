@@ -55,6 +55,16 @@ export default function TryOnStudio() {
   const personInputRef = useRef<HTMLInputElement>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
 
+  const selectCatalogueProduct = (prod: ProductItem) => {
+    setSelectedProduct(prod);
+    setGarmentFile(null);
+    setGarmentPreview(prod.images[0]?.url || null);
+    if (prod.category_slug && CATEGORIES.some((c) => c.id === prod.category_slug)) {
+      setCategory(prod.category_slug as Category);
+    }
+    setError(null);
+  };
+
   useEffect(() => {
     api.system.status().then(setSystemStatus).catch(() => null);
     api.products
@@ -64,7 +74,12 @@ export default function TryOnStudio() {
         if (initialProductId) {
           const match = items.find((p) => p.id === initialProductId);
           if (match) {
-            selectCatalogueProduct(match);
+            setSelectedProduct(match);
+            setGarmentFile(null);
+            setGarmentPreview(match.images[0]?.url || null);
+            if (match.category_slug && CATEGORIES.some((c) => c.id === match.category_slug)) {
+              setCategory(match.category_slug as Category);
+            }
           }
         }
       })
@@ -77,16 +92,6 @@ export default function TryOnStudio() {
       if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
     };
   }, [personPreview, garmentPreview]);
-
-  const selectCatalogueProduct = (prod: ProductItem) => {
-    setSelectedProduct(prod);
-    setGarmentFile(null);
-    setGarmentPreview(prod.images[0]?.url || null);
-    if (prod.category_slug && CATEGORIES.some((c) => c.id === prod.category_slug)) {
-      setCategory(prod.category_slug as Category);
-    }
-    setError(null);
-  };
 
   const handlePersonSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -164,11 +169,11 @@ export default function TryOnStudio() {
       });
 
       setStatus("processing");
-      setStatusMessage("Synthesizing garment with Decart Lucy Image 2...");
+      setStatusMessage("Synthesizing garment fit via Open VTON Studio...");
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
-          setStatusMessage("Rendering fabric drape, folds, and ambient lighting...");
+          setStatusMessage("Rendering fabric drape, folds, and natural lighting...");
         }
       });
 
@@ -180,9 +185,9 @@ export default function TryOnStudio() {
       } else {
         throw new Error(finalJob.error_message || "Generation did not complete.");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus("failed");
-      setError(err?.message || "An unexpected error occurred during generation.");
+      setError(err instanceof Error ? err.message : "An unexpected error occurred during generation.");
     }
   };
 
@@ -231,19 +236,23 @@ export default function TryOnStudio() {
           <div className="flex items-center gap-2 font-mono text-[11px]">
             <span
               className={`h-2 w-2 rounded-full ${
-                systemStatus?.decart_configured
-                  ? "bg-emerald-600"
-                  : systemStatus?.allow_mock_provider
+                !systemStatus
+                  ? "bg-muted-foreground/40"
+                  : systemStatus.provider === "mock"
                   ? "bg-amber-500"
-                  : "bg-destructive"
+                  : "bg-emerald-600"
               }`}
             />
             <span className="text-muted-foreground">
-              {systemStatus?.decart_configured
-                ? "Decart Lucy Image 2 · Live"
-                : systemStatus?.allow_mock_provider
+              {!systemStatus
+                ? "Checking AI Engine..."
+                : systemStatus.provider === "mock"
                 ? "Local Mock Mode Active"
-                : "Decart API Key Required"}
+                : systemStatus.provider === "gemini"
+                ? "Gemini Studio · Free Tier"
+                : systemStatus.provider === "decart"
+                ? "Decart Lucy Image 2 · Live"
+                : "Open VTON Studio · Free"}
             </span>
           </div>
         </div>
@@ -256,25 +265,6 @@ export default function TryOnStudio() {
           <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
         </Link>
       </div>
-
-      {/* Missing API Key Honest Banner */}
-      {systemStatus && !systemStatus.decart_configured && !systemStatus.allow_mock_provider && (
-        <div className="flex items-start gap-3 border border-accent/40 bg-surface px-5 py-4 text-xs">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
-          <div className="space-y-1">
-            <p className="font-medium text-foreground">
-              Decart API Key Not Configured
-            </p>
-            <p className="text-muted-foreground leading-relaxed">
-              To generate real virtual try-on imagery with Lucy Image 2, add{" "}
-              <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[11px]">
-                DECART_API_KEY=your_key
-              </code>{" "}
-              to <code className="font-mono">.env</code> and restart the FastAPI backend.
-            </p>
-          </div>
-        </div>
-      )}
 
       {error && (
         <div className="flex items-start justify-between gap-4 border border-destructive/50 bg-destructive/5 px-5 py-4 text-xs text-destructive">
@@ -610,7 +600,7 @@ export default function TryOnStudio() {
                   {consentAccepted && <Check className="h-3 w-3 text-accent" strokeWidth={2.5} />}
                 </span>
                 <span>
-                  I consent to transmitting my portrait to Decart Lucy Image 2 solely for this virtual fitting preview.{" "}
+                  I consent to processing my portrait with VestiAI&apos;s open virtual try-on engine solely for this fitting preview.{" "}
                   <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
                     Privacy Policy
                   </Link>

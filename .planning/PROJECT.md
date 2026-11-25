@@ -1,7 +1,7 @@
 # Project: VestiAI
 
 ## Vision
-VestiAI is an AI-powered virtual try-on e-commerce platform. Customers upload their photo, select a garment, and VestiAI generates an edited image showing them wearing that garment using Decart Lucy Image 2.
+VestiAI is an AI-powered virtual try-on e-commerce platform. Customers upload their photo, select a garment, and VestiAI generates an edited image showing them wearing that garment using free Open VTON neural synthesis (IDM-VTON, OOTDiffusion, FASHN VTON) with optional Gemini/Decart support.
 
 ## Product Boundary
 - Still-image virtual try-on ONLY
@@ -23,27 +23,27 @@ Customer Browser (Next.js on Vercel)
    (Users,     R2 (Images) (Job Queue)
     Products,                │
     Jobs)                    ▼
-                       Decart Lucy Image 2
-                       (AI Generation)
+                       IDM-VTON / OOTDiffusion
+                       (Free VTON Inference)
 ```
 
 ## Tech Stack
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Next.js 15 + TypeScript + Tailwind CSS + shadcn/ui |
-| Backend | Python 3.11+ + FastAPI + Pydantic v2 |
-| Database | PostgreSQL + SQLAlchemy 2.0 + Alembic |
-| AI Model | Decart Lucy Image 2 (POST api.decart.ai/v1/generate/lucy-image-2) |
-| Image Storage | Cloudflare R2 (private buckets, signed URLs) |
-| Background Jobs | Redis + Celery |
-| Auth | JWT-based (bcrypt password hashing) |
+| Frontend | Next.js 16 + TypeScript + Tailwind CSS |
+| Backend | Python 3.13 + FastAPI + Pydantic v2 |
+| Database | SQLite (local dev) / PostgreSQL + SQLAlchemy 2.0 + Alembic |
+| AI Model | Free Open VTON (IDM-VTON, OOTDiffusion, FASHN-VTON) + optional Gemini / Decart |
+| Image Storage | Local Disk (dev) / Cloudflare R2 (prod signed URLs) |
+| Background Jobs | FastAPI BackgroundTasks (dev) / Redis + Celery (prod) |
+| Auth | JWT-based (bcrypt password hashing + guest sessions) |
 | Deployment | Vercel (frontend) + Railway/Render (backend) |
 | Monitoring | Sentry + structured logging |
 
 ## Architectural Boundaries
 - `apps/web/` — Next.js frontend (TypeScript)
 - `apps/api/` — FastAPI backend (Python)
-- `apps/api/providers/` — AI provider abstraction (Decart, Mock)
+- `apps/api/providers/` — AI provider abstraction (FreeVTON, Gemini, Decart, Mock)
 - `apps/api/services/` — Business logic layer
 - `apps/api/models/` — SQLAlchemy ORM models
 - `apps/api/schemas/` — Pydantic request/response schemas

@@ -1,10 +1,30 @@
 """
-Unit Tests for Virtual Try-On AI Providers
+Unit Tests for Virtual Try-On AI Providers & Provider Factory
 """
+import base64
+from io import BytesIO
 import pytest
-from app.providers.base import VirtualTryOnProvider, TryOnResult
+from PIL import Image
+
+from app.core.config import settings
+from app.providers.base import TryOnResult
+from app.providers.decart import DECART_PRICING, DecartProvider
+from app.providers.factory import create_active_provider, get_active_provider_metadata
+from app.providers.free_vton import (
+    SPACE_REGISTRY,
+    FreeVTONProvider,
+    _resolve_safe_result_url,
+    select_spaces_for_category,
+)
+from app.providers.gemini import GeminiProvider
 from app.providers.mock import MockProvider
-from app.providers.decart import DecartProvider, DECART_PRICING
+
+
+def _make_sample_jpeg(color=(160, 120, 100), size=(256, 320)) -> bytes:
+    img = Image.new("RGB", size, color=color)
+    buf = BytesIO()
+    img.save(buf, format="JPEG")
+    return buf.getvalue()
 
 
 @pytest.mark.asyncio
@@ -41,3 +61,123 @@ def test_decart_provider_requires_api_key():
     """Verify DecartProvider raises ValueError when API key is missing."""
     with pytest.raises(ValueError, match="DECART_API_KEY is not configured"):
         DecartProvider(api_key="")
+
+
+def test_gemini_provider_requires_api_key():
+    """Verify GeminiProvider raises ValueError when API key is missing."""
+    with pytest.raises(ValueError, match="GEMINI_API_KEY is not configured"):
+        GeminiProvider(api_key="")
+
+
+def test_free_vton_category_routing():
+    """Verify upper garments route to IDM-VTON first and dresses/bottoms route to OOTD-DC."""
+    upper = [s.key for s in select_spaces_for_category("shirt")]
+    assert upper[0] == "idm_vton"
+    assert "nymbo_vton" in upper
+
+    dress = [s.key for s in select_spaces_for_category("dress")]
+    assert dress[0] == "ootd_dc"
+    assert "fashn_vton" in dress
+
+
+def test_free_vton_blocks_untrusted_result_origin():
+    """Verify SSRF protection rejects result URLs pointing away from the Space host."""
+    space = SPACE_REGISTRY["idm_vton"]
+    with pytest.raises(RuntimeError, match="Blocked unexpected image host"):
+        _resolve_safe_result_url(space, {"url": "https://evil.example.com/payload.png"})
+
+
+@pytest.mark.asyncio
+async def test_free_vton_provider_failover_and_output(monkeypatch):
+    """Verify FreeVTONProvider fails over cleanly when primary space hits quota and outputs valid JPEG."""
+    provider = FreeVTONProvider()
+    assert provider.get_provider_name() == "free_vton"
+    assert provider.get_cost_per_generation("480p") == 0.0
+
+    person = _make_sample_jpeg((190, 160, 140))
+    garment = _make_sample_jpeg((30, 50, 80))
+    sample_output = _make_sample_jpeg((90, 100, 120), size=(768, 1024))
+    calls = []
+
+    async def mock_run_space(self, space, person_jpeg, garment_jpeg, category, prompt):
+        calls.append(space.key)
+        if space.key == "idm_vton":
+            raise RuntimeError("ZeroGPU anonymous quota exceeded")
+        return sample_output, f"{space.space_id}:evt_test_123"
+
+    monkeypatch.setattr(FreeVTONProvider, "_run_space", mock_run_space)
+
+    result = await provider.generate_tryon(
+        person_image=person,
+        garment_image=garment,
+        prompt="Editorial shirt test",
+        resolution="480p",
+        category="shirt",
+    )
+
+    assert calls == ["idm_vton", "nymbo_vton"]
+    assert result.provider_name == "free_vton"
+    assert result.model_name == "nymbo-idm-vton"
+    assert result.cost_usd == 0.0
+    assert result.resolution == "480p"
+    out_img = Image.open(BytesIO(result.image_data))
+    assert max(out_img.size) <= 720
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_extracts_inline_image(monkeypatch):
+    """Verify GeminiProvider formats request properly and extracts base64 inlineData."""
+    import httpx
+
+    provider = GeminiProvider(api_key="test_gemini_key", model="gemini-2.5-flash-image")
+    sample_out = _make_sample_jpeg((70, 90, 110), size=(600, 800))
+    encoded = base64.b64encode(sample_out).decode("ascii")
+
+    class FakeResp:
+        status_code = 200
+        text = "ok"
+
+        def json(self):
+            return {
+                "responseId": "gem_req_1",
+                "candidates": [
+                    {"content": {"parts": [{"inlineData": {"mimeType": "image/jpeg", "data": encoded}}]}}
+                ],
+            }
+
+    async def mock_post(self, url, headers=None, json=None, **kwargs):
+        assert headers["x-goog-api-key"] == "test_gemini_key"
+        return FakeResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    result = await provider.generate_tryon(
+        person_image=_make_sample_jpeg(),
+        garment_image=_make_sample_jpeg(),
+        prompt="Wear blazer",
+        resolution="720p",
+        category="jacket",
+    )
+    assert result.provider_name == "gemini"
+    assert result.cost_usd == 0.0
+    assert result.provider_request_id == "gem_req_1"
+
+
+def test_provider_factory_defaults_to_free_vton_without_keys(monkeypatch):
+    """Verify zero-config defaults run FreeVTONProvider for free rather than requiring Decart."""
+    monkeypatch.setattr(settings, "ALLOW_MOCK_PROVIDER", False)
+    monkeypatch.setattr(settings, "AI_PROVIDER", "auto")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "DECART_API_KEY", "")
+
+    name, model, is_free = get_active_provider_metadata()
+    assert name == "free_vton"
+    assert is_free is True
+    assert isinstance(create_active_provider(), FreeVTONProvider)
+
+    # With optional GEMINI_API_KEY in auto mode, Gemini is selected (still free tier)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test_key")
+    name, _, is_free = get_active_provider_metadata()
+    assert name == "gemini"
+    assert is_free is True
+    assert isinstance(create_active_provider(), GeminiProvider)

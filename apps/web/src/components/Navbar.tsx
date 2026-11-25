@@ -13,15 +13,27 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const token = api.getToken();
     if (!token) {
-      setUser(null);
-      return;
+      Promise.resolve().then(() => {
+        if (active) setUser(null);
+      });
+      return () => {
+        active = false;
+      };
     }
     api.users
       .me()
-      .then((u) => setUser(u))
-      .catch(() => setUser(null));
+      .then((u) => {
+        if (active) setUser(u);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [pathname]);
 
   const handleLogout = () => {

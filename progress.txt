@@ -50,3 +50,12 @@
 - **Verification**:
   - Backend `pytest`: 15/15 passed (including `test_full_tryon_pipeline_and_ownership`).
   - Frontend `npm run build`: Compiled cleanly with zero TypeScript errors across all 12 routes.
+
+## [2026-11-26 00:34] - Story: STORY-007 - Replace Decart with free Open VTON providers
+- Completed:
+  - Implemented `FreeVTONProvider` (`apps/api/app/providers/free_vton.py`) using zero-cost Hugging Face Gradio REST + SSE endpoints (`yisol/IDM-VTON`, `Nymbo/Virtual-Try-On`, `levihsu/OOTDiffusion` HD & DC, `fashn-ai/fashn-vton-1.5`) with automatic category routing, ZeroGPU failover, and SSRF origin verification.
+  - Added optional free-tier `GeminiProvider` (`apps/api/app/providers/gemini.py`), centralized `factory.py` (`create_active_provider`, `get_active_provider_metadata`), and DRY `image_utils.py`.
+  - Updated `config.py`, `tryon_worker.py`, `tryons.py`, `system.py`, `main.py`, and `TryOnJob` model defaults to use `free_vton` out-of-the-box with zero API keys.
+  - Upgraded `LiveMirror.tsx` with Free Webcam Capture Try-On mode alongside optional Decart WebRTC streaming, and removed paid Decart key blockers across `TryOnStudio.tsx` and editorial pages/docs.
+- Architectural Notes: Upper garments (`tshirt`, `shirt`, `jacket`) route to `yisol/IDM-VTON` -> `Nymbo/Virtual-Try-On` -> `OOTDiffusion-HD` -> `FASHN-VTON-1.5`; dresses and lower-body garments (`dress`, `trousers`, `skirt`) route to `OOTDiffusion-DC` -> `FASHN-VTON-1.5`.
+- Gotchas & Learnings: Public Hugging Face ZeroGPU Spaces share anonymous IP quotas, so automatic multi-Space failover plus optional free `HF_TOKEN` / `GEMINI_API_KEY` prevents single-Space outages. Remember PowerShell requires `npm.cmd` due to script execution policy. Verified 23/23 pytest tests pass, 0 ESLint errors, and clean Next.js build across all 14 routes.

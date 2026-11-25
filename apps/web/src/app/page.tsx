@@ -45,7 +45,7 @@ const processSteps = [
   {
     index: "03",
     title: "Neural Synthesis",
-    copy: "Decart Lucy Image 2 transfers garment cut, fabric drape, and tone while preserving your identity and room light.",
+    copy: "Open VTON engines (IDM-VTON & OOTDiffusion) transfer garment cut, drape, and fabric texture while keeping your face and lighting natural.",
   },
   {
     index: "04",
@@ -77,7 +77,7 @@ export default function HomePage() {
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                VestiAI pairs high-fashion curation with Decart Lucy Image 2
+                VestiAI pairs high-fashion curation with zero-cost Open VTON
                 still-image synthesis. Preview how cut, colour, and proportion
                 sit on your own portrait—quietly, privately, without guesswork.
               </p>
@@ -232,7 +232,7 @@ export default function HomePage() {
                   Identity &amp; Light Preservation
                 </h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Server-engineered prompt templates instruct Lucy Image 2 to replace only the target garment while keeping facial geometry, posture, skin tone, and ambient light untouched.
+                  Category-aware garment masking and server-built prompts instruct our VTON models to replace only the target piece while keeping facial geometry, posture, skin tone, and ambient light untouched.
                 </p>
               </div>
 

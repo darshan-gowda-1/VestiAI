@@ -10,9 +10,9 @@ export function Footer() {
               VestiAI
             </span>
             <p className="mt-3 max-w-sm text-xs leading-relaxed text-muted-foreground">
-              An editorial virtual fitting room powered by Decart Lucy Image 2.
-              Still-image garment visualization designed with respect for personal
-              identity and privacy.
+              An editorial virtual fitting room powered by Open VTON neural synthesis
+              (IDM-VTON &amp; OOTDiffusion). Still-image garment visualization designed
+              with respect for personal identity and privacy.
             </p>
           </div>
 
@@ -59,7 +59,7 @@ export function Footer() {
             © 2026 VestiAI
           </span>
           <span className="font-mono">
-            Engine: Decart Lucy Image 2
+            Engine: Open VTON Studio (IDM-VTON / OOTDiffusion)
           </span>
         </div>
       </div>

@@ -23,8 +23,8 @@ export default function RegisterPage() {
       await api.auth.register({ name, email, password });
       await api.auth.login({ email, password });
       router.push("/studio");
-    } catch (err: any) {
-      setError(err.message || "Could not create account");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not create account");
     } finally {
       setLoading(false);
     }

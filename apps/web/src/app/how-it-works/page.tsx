@@ -26,7 +26,9 @@ export default function HowItWorksPage() {
               Still-Image Neural Synthesis
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              VestiAI integrates <strong>Decart Lucy Image 2</strong> for controlled garment replacement on still photographs. Unlike 3D avatar systems, the model receives your original portrait alongside a garment reference image and executes an edit constrained to the target clothing region.
+              VestiAI integrates specialized open-source virtual try-on architectures—principally{" "}
+              <strong>IDM-VTON</strong> for upper-body tailoring and{" "}
+              <strong>OOTDiffusion</strong> for outerwear, dresses, and lower-body silhouettes—with optional support for Google Gemini image editing. Unlike 3D avatar systems, the model receives your original portrait alongside a garment reference and synthesizes realistic drape constrained cleanly to the target garment region.
             </p>
           </section>
 

@@ -4,7 +4,7 @@ import LiveMirror from "@/components/LiveMirror";
 
 export const metadata = {
   title: "Live Mirror — VestiAI",
-  description: "Real-time virtual garment try-on powered by Decart Lucy 2.6.",
+  description: "Interactive camera virtual try-on mirror powered by VestiAI Open VTON.",
 };
 
 export default function LivePage() {
@@ -15,7 +15,7 @@ export default function LivePage() {
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-10 sm:px-8">
         <div className="mb-8 border-b border-border pb-6">
           <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-            Real-Time WebRTC Stream · @decartai/sdk
+            Interactive Camera Fitting · Open VTON Studio
           </p>
           <h1 className="mt-2 font-serif text-4xl font-normal tracking-tight">
             Live Fitting Mirror

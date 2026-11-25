@@ -5,7 +5,7 @@ import TryOnStudio from "@/components/TryOnStudio";
 
 export const metadata = {
   title: "Fitting Studio — VestiAI",
-  description: "Upload your portrait and preview garments with Decart Lucy Image 2.",
+  description: "Upload your portrait and preview garments for free with Open VTON synthesis.",
 };
 
 export default function StudioPage() {

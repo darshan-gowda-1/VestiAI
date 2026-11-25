@@ -14,29 +14,29 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [activeJob, setActiveJob] = useState<TryOnJobItem | null>(null);
 
-  const loadArchive = async () => {
-    setLoading(true);
-    try {
-      const token = api.getToken();
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-      const [me, history] = await Promise.all([
-        api.users.me(),
-        api.tryons.list(50, 0),
-      ]);
-      setUser(me);
-      setJobs(history);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadArchive();
+    let active = true;
+    Promise.resolve().then(async () => {
+      try {
+        const token = api.getToken();
+        if (!token) return;
+        const [me, history] = await Promise.all([
+          api.users.me(),
+          api.tryons.list(50, 0),
+        ]);
+        if (active) {
+          setUser(me);
+          setJobs(history);
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleDelete = async (jobId: string) => {

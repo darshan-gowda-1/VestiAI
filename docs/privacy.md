@@ -7,15 +7,14 @@
 - **API Keys**: Secret credentials
 
 ## Third-Party AI Processing
-VestiAI sends customer photographs to **Decart** (Lucy Image 2) for AI-based image editing.
+VestiAI sends customer photographs to **Open VTON** inference endpoints (**IDM-VTON** / **OOTDiffusion** on Hugging Face Spaces, or **Gemini** / **Decart** if configured by the operator) solely for virtual try-on generation.
 
 ### Pre-Launch Requirements
 Before accepting real customer photos in production:
-1. Review Decart's current API Terms of Service
-2. Review Decart's Data Processing Agreement (DPA)
-3. Get written clarification on:
+1. Review your configured inference backend's Terms of Service (or host dedicated weights privately)
+2. Review the provider's Data Processing Agreement (DPA)
+3. Verify zero-retention / opt-out guarantees:
    - Whether submitted images may be used for model training
-   - Whether opt-out is available
    - Image retention period
    - Deletion request process
 4. Document findings and update privacy policy accordingly

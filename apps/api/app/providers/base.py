@@ -28,6 +28,7 @@ class VirtualTryOnProvider(ABC):
         garment_image: bytes,
         prompt: str,
         resolution: str = "720p",
+        category: str = "jacket",
     ) -> TryOnResult:
         """
         Generate a virtual try-on image.
@@ -37,6 +38,7 @@ class VirtualTryOnProvider(ABC):
             garment_image: Garment reference image bytes
             prompt: Clothing editing instructions
             resolution: Output resolution (480p or 720p)
+            category: Normalized garment category slug
 
         Returns:
             TryOnResult with generated image data and metadata

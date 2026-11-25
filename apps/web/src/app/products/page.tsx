@@ -26,17 +26,19 @@ export default function ProductsPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    api.products
-      .list(activeCategory, searchQuery.trim() || undefined)
+    Promise.resolve()
+      .then(() => {
+        if (active) setLoading(true);
+        return api.products.list(activeCategory, searchQuery.trim() || undefined);
+      })
       .then((data) => {
         if (active) {
           setProducts(data);
           setError(null);
         }
       })
-      .catch((err: any) => {
-        if (active) setError(err.message || "Could not load collection");
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load collection");
       })
       .finally(() => {
         if (active) setLoading(false);

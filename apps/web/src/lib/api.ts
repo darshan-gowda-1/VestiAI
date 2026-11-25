@@ -53,11 +53,29 @@ export interface TryOnJobItem {
 }
 
 export interface SystemStatus {
+  provider: string;
+  provider_ready: boolean;
+  is_free_tier: boolean;
+  hf_token_configured: boolean;
+  gemini_configured: boolean;
   decart_configured: boolean;
   allow_mock_provider: boolean;
   storage_mode: string;
   database_mode: string;
   model: string;
+}
+
+export interface UploadedImageItem {
+  id: string;
+  storage_key: string;
+  image_type: string;
+  original_filename?: string;
+  content_type: string;
+  size_bytes: number;
+  width?: number;
+  height?: number;
+  url?: string;
+  created_at: string;
 }
 
 class ApiClient {
@@ -219,7 +237,7 @@ class ApiClient {
       );
     },
 
-    list: () => this.request<any[]>("/uploads"),
+    list: () => this.request<UploadedImageItem[]>("/uploads"),
 
     delete: (id: string) =>
       this.request(`/uploads/${id}`, { method: "DELETE" }),
@@ -250,7 +268,7 @@ class ApiClient {
       jobId: string,
       onUpdate?: (job: TryOnJobItem) => void,
       intervalMs = 2000,
-      timeoutMs = 120000
+      timeoutMs = 180000
     ): Promise<TryOnJobItem> => {
       const startTime = Date.now();
       while (Date.now() - startTime < timeoutMs) {

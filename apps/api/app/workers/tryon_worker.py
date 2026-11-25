@@ -13,8 +13,7 @@ from app.core.database import async_session_factory
 from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
-from app.providers.decart import DecartProvider
-from app.providers.mock import MockProvider
+from app.providers.factory import create_active_provider
 from app.services.prompt_service import build_prompt
 from app.storage.r2 import storage
 from app.workers.celery_app import celery_app
@@ -81,17 +80,8 @@ async def process_tryon_async(job_id_str: str) -> None:
             # 3. Build controlled server-side prompt
             prompt = build_prompt(job.category, product_desc)
 
-            # 4. Select AI provider (never silently fake in production)
-            if settings.decart_configured:
-                provider = DecartProvider()
-            elif settings.ALLOW_MOCK_PROVIDER and not settings.is_production:
-                logger.warning("Using MockProvider because ALLOW_MOCK_PROVIDER=true")
-                provider = MockProvider()
-            else:
-                raise RuntimeError(
-                    "DECART_API_KEY is not configured. Add your Decart API key to .env "
-                    "to generate virtual try-ons with Lucy Image 2."
-                )
+            # 4. Select AI provider (defaults to free Open VTON with zero API keys needed)
+            provider = create_active_provider()
 
             # 5. Execute AI generation
             res = await provider.generate_tryon(
@@ -99,6 +89,7 @@ async def process_tryon_async(job_id_str: str) -> None:
                 garment_image=garment_img_bytes,
                 prompt=prompt,
                 resolution=job.resolution,
+                category=job.category,
             )
 
             # 6. Store generated image

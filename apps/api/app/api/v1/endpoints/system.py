@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.product import Product
 from app.models.tryon import TryOnJob, UsageRecord
 from app.models.user import User
+from app.providers.factory import get_active_provider_metadata
 from app.storage.r2 import storage
 
 router = APIRouter(tags=["system"])
@@ -20,12 +21,18 @@ router = APIRouter(tags=["system"])
 @router.get("/system/status")
 async def system_status():
     """Return non-sensitive AI provider and infrastructure status."""
+    provider_name, model_name, is_free_tier = get_active_provider_metadata()
     return {
+        "provider": provider_name,
+        "provider_ready": True,
+        "is_free_tier": is_free_tier,
+        "hf_token_configured": settings.hf_token_configured,
+        "gemini_configured": settings.gemini_configured,
         "decart_configured": settings.decart_configured,
         "allow_mock_provider": settings.ALLOW_MOCK_PROVIDER,
         "storage_mode": "r2" if storage.is_r2_configured else "local",
         "database_mode": "sqlite" if settings.is_sqlite else "postgresql",
-        "model": settings.DECART_IMAGE_MODEL,
+        "model": model_name,
     }
 
 

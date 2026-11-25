@@ -27,12 +27,12 @@ class MockProvider(VirtualTryOnProvider):
         garment_image: bytes,
         prompt: str,
         resolution: str = "720p",
+        category: str = "jacket",
     ) -> TryOnResult:
         logger.warning("MockProvider is generating a placeholder — NOT for production use")
 
         start_time = time.monotonic()
 
-        # Generate a simple placeholder image
         width = 1280 if resolution == "720p" else 854
         height = 720 if resolution == "720p" else 480
         img = Image.new("RGB", (width, height), color=(40, 40, 60))

@@ -39,9 +39,10 @@ export async function POST(request: Request) {
         permissions: token.permissions ?? null,
         constraints: token.constraints ?? null,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to create Decart client token";
       return NextResponse.json(
-        { error: err?.message || "Failed to create Decart client token" },
+        { error: msg },
         { status: 502 }
       );
     }

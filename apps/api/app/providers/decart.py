@@ -1,16 +1,15 @@
 """
-VestiAI AI Provider - Decart Lucy Image 2
+VestiAI AI Provider - Decart Lucy Image 2 (Optional Paid Provider)
 """
 import time
 import logging
-from io import BytesIO
 from typing import Optional
 
 import httpx
-from PIL import Image, ImageOps
 
 from app.core.config import settings
 from app.providers.base import VirtualTryOnProvider, TryOnResult
+from app.providers.image_utils import normalize_to_jpeg, validate_and_format_output
 
 logger = logging.getLogger("vestiai.providers.decart")
 
@@ -18,38 +17,6 @@ DECART_PRICING = {
     "480p": 0.01,
     "720p": 0.02,
 }
-
-
-def _normalize_to_jpeg(raw_bytes: bytes) -> bytes:
-    """Normalize input image (PNG/WebP/EXIF-rotated JPEG) into clean RGB JPEG bytes."""
-    img = Image.open(BytesIO(raw_bytes))
-    img = ImageOps.exif_transpose(img)
-    if img.mode in ("RGBA", "P", "LA"):
-        background = Image.new("RGB", img.size, (255, 255, 255))
-        if img.mode == "P":
-            img = img.convert("RGBA")
-        background.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
-        img = background
-    elif img.mode != "RGB":
-        img = img.convert("RGB")
-
-    # Constrain max dimension to 2048px for optimal API latency
-    img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-    buf = BytesIO()
-    img.save(buf, format="JPEG", quality=92)
-    return buf.getvalue()
-
-
-def _validate_output_image(data: bytes) -> bytes:
-    """Verify provider response bytes decode as a real image."""
-    if not data or len(data) < 1000:
-        raise RuntimeError("Decart API returned an empty or truncated response")
-    try:
-        img = Image.open(BytesIO(data))
-        img.verify()
-        return data
-    except Exception as exc:
-        raise RuntimeError(f"Decart API response is not a valid image: {exc}") from exc
 
 
 class DecartProvider(VirtualTryOnProvider):
@@ -67,12 +34,13 @@ class DecartProvider(VirtualTryOnProvider):
         garment_image: bytes,
         prompt: str,
         resolution: str = "720p",
+        category: str = "jacket",
     ) -> TryOnResult:
         if resolution not in DECART_PRICING:
             raise ValueError(f"Unsupported resolution: {resolution}. Use 480p or 720p.")
 
-        person_jpeg = _normalize_to_jpeg(person_image)
-        garment_jpeg = _normalize_to_jpeg(garment_image)
+        person_jpeg = normalize_to_jpeg(person_image)
+        garment_jpeg = normalize_to_jpeg(garment_image)
 
         headers = {"X-API-KEY": self.api_key}
         files = {
@@ -88,7 +56,8 @@ class DecartProvider(VirtualTryOnProvider):
 
         async with httpx.AsyncClient(timeout=120.0) as client:
             logger.info(
-                "Sending try-on request to Decart (resolution=%s, prompt_length=%d)",
+                "Sending try-on request to Decart (category=%s, resolution=%s, prompt_length=%d)",
+                category,
                 resolution,
                 len(prompt),
             )
@@ -111,7 +80,7 @@ class DecartProvider(VirtualTryOnProvider):
                 f"Decart API error ({response.status_code}): {response.text[:200]}"
             )
 
-        image_data = _validate_output_image(response.content)
+        image_data = validate_and_format_output(response.content, provider_label="Decart API")
         logger.info("Decart generation complete: %d bytes in %dms", len(image_data), elapsed_ms)
 
         return TryOnResult(

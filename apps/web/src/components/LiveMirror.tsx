@@ -7,38 +7,55 @@ import {
   Camera,
   CameraOff,
   Download,
-  Mic,
-  MicOff,
+  RefreshCw,
   Send,
   Upload,
   Zap,
 } from "lucide-react";
 import { api, ProductItem, SystemStatus } from "@/lib/api";
+import { CompareSlider } from "@/components/CompareSlider";
 
 type RealtimeModelId = "lucy-2.6" | "lucy-vton-3.6";
+type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
 
 const DEFAULT_PROMPT =
   "Change the person's outfit to the selected garment while preserving their face, body posture, and room background.";
+
+const CATEGORIES: { id: Category; label: string }[] = [
+  { id: "tshirt", label: "T-Shirt" },
+  { id: "shirt", label: "Shirt" },
+  { id: "jacket", label: "Jacket" },
+  { id: "dress", label: "Dress" },
+  { id: "trousers", label: "Trousers" },
+  { id: "skirt", label: "Skirt" },
+];
 
 export default function LiveMirror() {
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [catalogue, setCatalogue] = useState<ProductItem[]>([]);
 
+  // Decart WebRTC optional controls (active when DECART_API_KEY is configured)
   const [modelId, setModelId] = useState<RealtimeModelId>("lucy-2.6");
   const [fastMode, setFastMode] = useState(false);
-  const [includeAudio, setIncludeAudio] = useState(false);
   const [enhancePrompt, setEnhancePrompt] = useState(true);
 
+  const [cameraActive, setCameraActive] = useState(false);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [connectionState, setConnectionState] = useState<string>("disconnected");
+  const [connectionState, setConnectionState] = useState<string>("standby");
   const [error, setError] = useState<string | null>(null);
 
+  // Selection & free snapshot synthesis state
+  const [category, setCategory] = useState<Category>("jacket");
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [customGarmentFile, setCustomGarmentFile] = useState<File | null>(null);
   const [customGarmentPreview, setCustomGarmentPreview] = useState<string | null>(null);
+
   const [applyingState, setApplyingState] = useState(false);
+  const [capturedFrameUrl, setCapturedFrameUrl] = useState<string | null>(null);
+  const [fittedResultUrl, setFittedResultUrl] = useState<string | null>(null);
+  const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [showSelfPreview, setShowSelfPreview] = useState(true);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -47,23 +64,9 @@ export default function LiveMirror() {
   const realtimeClientRef = useRef<RealTimeClient | null>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    api.system.status().then(setSystemStatus).catch(() => null);
-    api.products.list().then(setCatalogue).catch(() => null);
+  const decartMode = Boolean(systemStatus?.decart_configured);
 
-    return () => {
-      disconnectStream();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (customGarmentPreview) URL.revokeObjectURL(customGarmentPreview);
-    };
-  }, [customGarmentPreview]);
-
-  const disconnectStream = () => {
+  const stopMediaResources = () => {
     if (realtimeClientRef.current) {
       try {
         realtimeClientRef.current.disconnect();
@@ -76,12 +79,48 @@ export default function LiveMirror() {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
+  };
+
+  const disconnectStream = () => {
+    stopMediaResources();
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    setCameraActive(false);
     setConnected(false);
     setConnecting(false);
-    setConnectionState("disconnected");
+    setConnectionState("standby");
   };
+
+  useEffect(() => {
+    api.system.status().then(setSystemStatus).catch(() => null);
+    api.products
+      .list()
+      .then((items) => {
+        setCatalogue(items);
+        if (items.length > 0) {
+          setSelectedProduct((prev) => {
+            if (prev) return prev;
+            const first = items[0];
+            if (first.category_slug && CATEGORIES.some((c) => c.id === first.category_slug)) {
+              setCategory(first.category_slug as Category);
+            }
+            return first;
+          });
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      stopMediaResources();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (customGarmentPreview) URL.revokeObjectURL(customGarmentPreview);
+      if (capturedFrameUrl?.startsWith("blob:")) URL.revokeObjectURL(capturedFrameUrl);
+    };
+  }, [customGarmentPreview, capturedFrameUrl]);
 
   const resolveActiveGarmentInput = async (): Promise<Blob | File | undefined> => {
     if (customGarmentFile) return customGarmentFile;
@@ -92,19 +131,18 @@ export default function LiveMirror() {
     return undefined;
   };
 
-  const connectStream = async () => {
+  const startMirrorCamera = async () => {
     setError(null);
     setConnecting(true);
+    setFittedResultUrl(null);
 
     try {
-      const model = models.realtime(modelId);
-
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: includeAudio,
+        audio: false,
         video: {
-          frameRate: model.fps,
-          width: model.width,
-          height: model.height,
+          width: { ideal: 768 },
+          height: { ideal: 1024 },
+          facingMode: "user",
         },
       });
 
@@ -112,7 +150,16 @@ export default function LiveMirror() {
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
+      setCameraActive(true);
 
+      if (!decartMode) {
+        setConnectionState("camera live (free)");
+        setConnecting(false);
+        return;
+      }
+
+      // Optional Decart WebRTC mode when DECART_API_KEY is configured
+      const model = models.realtime(modelId);
       const client = createDecartClient({
         apiKeyProvider: async () => {
           const res = await fetch("/api/realtime-token", { method: "POST" });
@@ -125,7 +172,6 @@ export default function LiveMirror() {
       });
 
       const initialImage = await resolveActiveGarmentInput();
-
       const realtimeClient = await client.realtime.connect(stream, {
         model,
         mirror: "auto",
@@ -152,15 +198,89 @@ export default function LiveMirror() {
 
       realtimeClientRef.current = realtimeClient;
       setConnected(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       disconnectStream();
-      setError(err?.message || "Could not start live fitting session.");
+      setError(err instanceof Error ? err.message : "Could not access webcam or start live mirror.");
     } finally {
       setConnecting(false);
     }
   };
 
-  const applyUpdate = async (nextPrompt: string, garmentImage?: Blob | File) => {
+  const captureAndFitFree = async () => {
+    const video = localVideoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setError("Camera feed is not ready yet. Please allow camera permissions first.");
+      return;
+    }
+    if (!customGarmentFile && !selectedProduct) {
+      setError("Select a garment or upload a reference piece first.");
+      return;
+    }
+
+    setError(null);
+    setApplyingState(true);
+    setConnectionState("synthesizing look...");
+
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Unable to initialize capture buffer");
+
+      // Capture un-mirrored crisp frame for accurate virtual try-on geometry
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Frame encoding failed"))),
+          "image/jpeg",
+          0.92
+        );
+      });
+
+      const frameFile = new File([blob], "mirror-capture.jpg", {
+        type: "image/jpeg",
+      });
+
+      if (capturedFrameUrl?.startsWith("blob:")) URL.revokeObjectURL(capturedFrameUrl);
+      setCapturedFrameUrl(URL.createObjectURL(blob));
+
+      await api.ensureSession();
+      await api.users.recordConsent("1.0.0");
+
+      const personUpload = await api.uploads.uploadPerson(frameFile);
+      let garmentUploadId: string | undefined;
+      if (customGarmentFile) {
+        const gUp = await api.uploads.uploadGarment(customGarmentFile);
+        garmentUploadId = gUp.id;
+      }
+
+      const job = await api.tryons.create({
+        person_image_id: personUpload.id,
+        garment_image_id: garmentUploadId,
+        product_id: selectedProduct?.id,
+        category,
+        resolution: "720p",
+      });
+
+      const completed = await api.tryons.poll(job.id);
+      if (completed.status === "completed" && completed.result?.result_url) {
+        setFittedResultUrl(completed.result.result_url);
+        setGenerationTimeMs(completed.result.generation_time_ms || null);
+        setConnectionState("fitting ready");
+      } else {
+        throw new Error(completed.error_message || "Free virtual try-on generation failed");
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to capture and synthesize look.");
+      setConnectionState("camera live (free)");
+    } finally {
+      setApplyingState(false);
+    }
+  };
+
+  const applyDecartUpdate = async (nextPrompt: string, garmentImage?: Blob | File) => {
     const rt = realtimeClientRef.current;
     if (!rt) return;
     setApplyingState(true);
@@ -176,8 +296,8 @@ export default function LiveMirror() {
       } else {
         await rt.setPrompt(nextPrompt, { enhance: enhancePrompt });
       }
-    } catch (err: any) {
-      setError(err?.message || "Failed to update live garment state");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update live garment state");
     } finally {
       setApplyingState(false);
     }
@@ -190,15 +310,19 @@ export default function LiveMirror() {
       URL.revokeObjectURL(customGarmentPreview);
       setCustomGarmentPreview(null);
     }
+    if (prod.category_slug && CATEGORIES.some((c) => c.id === prod.category_slug)) {
+      setCategory(prod.category_slug as Category);
+    }
+
     const nextPrompt = `Dress the person in ${prod.name}${
       prod.description ? ` (${prod.description})` : ""
     }. Preserve the person's face, hairstyle, posture, and room background.`;
     setPrompt(nextPrompt);
 
-    if (connected && prod.images[0]?.url) {
+    if (decartMode && connected && prod.images[0]?.url) {
       const res = await fetch(prod.images[0].url);
       const blob = await res.blob();
-      await applyUpdate(nextPrompt, blob);
+      await applyDecartUpdate(nextPrompt, blob);
     }
   };
 
@@ -214,12 +338,12 @@ export default function LiveMirror() {
       "Replace the person's current outfit with the garment shown in the reference image while preserving their face, posture, and background.";
     setPrompt(nextPrompt);
 
-    if (connected) {
-      await applyUpdate(nextPrompt, file);
+    if (decartMode && connected) {
+      await applyDecartUpdate(nextPrompt, file);
     }
   };
 
-  const handleSnapshot = () => {
+  const handleWebRTCSnapshot = () => {
     const video = remoteVideoRef.current;
     if (!video || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
@@ -231,7 +355,7 @@ export default function LiveMirror() {
     const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
     const a = document.createElement("a");
     a.href = dataUrl;
-    a.download = `vestiai-live-${Date.now()}.jpg`;
+    a.download = "vestiai-live-mirror.jpg";
     a.click();
   };
 
@@ -240,68 +364,77 @@ export default function LiveMirror() {
       {/* Control Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-5">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              Model
-            </span>
-            <div className="inline-flex border border-border">
-              {(["lucy-2.6", "lucy-vton-3.6"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  disabled={connected || connecting}
-                  onClick={() => setModelId(m)}
-                  className={`px-3 py-1 font-mono text-[11px] transition-colors disabled:opacity-60 ${
-                    modelId === m
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+          {decartMode ? (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                  Stream Model
+                </span>
+                <div className="inline-flex border border-border">
+                  {(["lucy-2.6", "lucy-vton-3.6"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      disabled={connected || connecting}
+                      onClick={() => setModelId(m)}
+                      className={`px-3 py-1 font-mono text-[11px] transition-colors disabled:opacity-60 ${
+                        modelId === m
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={connected || connecting}
+                onClick={() => setFastMode((v) => !v)}
+                className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors disabled:opacity-60 ${
+                  fastMode
+                    ? "border-accent bg-accent text-accent-foreground"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Zap className="h-3 w-3" strokeWidth={1.5} />
+                <span>Fast Mode</span>
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-foreground">
+                Open VTON Camera Capture · Free
+              </span>
+              <span className="hidden h-3.5 w-px bg-border sm:inline-block" />
+              <div className="inline-flex border border-border">
+                {CATEGORIES.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setCategory(c.id)}
+                    className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                      category === c.id
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={connected || connecting}
-            onClick={() => setFastMode((v) => !v)}
-            className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors disabled:opacity-60 ${
-              fastMode
-                ? "border-accent bg-accent text-accent-foreground"
-                : "border-border text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Zap className="h-3 w-3" strokeWidth={1.5} />
-            <span>Fast Mode</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={connected || connecting}
-            onClick={() => setIncludeAudio((v) => !v)}
-            className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors disabled:opacity-60 ${
-              includeAudio
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {includeAudio ? (
-              <Mic className="h-3 w-3" strokeWidth={1.5} />
-            ) : (
-              <MicOff className="h-3 w-3" strokeWidth={1.5} />
-            )}
-            <span>Audio {includeAudio ? "On" : "Off"}</span>
-          </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 font-mono text-[11px]">
           <span
             className={`h-2 w-2 rounded-full ${
-              connected
+              cameraActive || connected
                 ? "bg-emerald-600 animate-pulse"
-                : connecting
+                : connecting || applyingState
                 ? "bg-amber-500 animate-pulse"
                 : "bg-muted-foreground/40"
             }`}
@@ -312,20 +445,15 @@ export default function LiveMirror() {
         </div>
       </div>
 
-      {/* Missing DECART_API_KEY Notice */}
-      {systemStatus && !systemStatus.decart_configured && (
-        <div className="flex items-start gap-3 border border-accent/40 bg-surface px-5 py-4 text-xs">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
-          <div className="space-y-1">
-            <p className="font-medium text-foreground">
-              Decart API Key Required for Live Mirror
-            </p>
-            <p className="text-muted-foreground leading-relaxed">
-              Add <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[11px]">DECART_API_KEY=your_key</code> to your root{" "}
-              <code className="font-mono">.env</code> file so <code className="font-mono">/api/realtime-token</code> can mint short-lived WebRTC tokens for{" "}
-              <code className="font-mono">{modelId}</code>.
-            </p>
-          </div>
+      {/* Mode Notice */}
+      {systemStatus && !decartMode && (
+        <div className="flex items-start gap-3 border border-border bg-surface/60 px-5 py-3.5 text-xs">
+          <Camera className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
+          <p className="text-muted-foreground leading-relaxed">
+            Running in <strong className="text-foreground">Free Webcam Fitting Mode</strong> powered by{" "}
+            <code className="font-mono">{systemStatus.model}</code> with zero paid API keys required. Open your camera, select any piece, and press{" "}
+            <strong className="text-foreground">Capture &amp; Fit Look</strong>.
+          </p>
         </div>
       )}
 
@@ -336,116 +464,201 @@ export default function LiveMirror() {
         </div>
       )}
 
-      {/* Main Split Mirror Layout */}
+      {/* Main Mirror Layout */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Video Mirror Canvas */}
         <div className="lg:col-span-8 border border-border bg-card p-5">
           <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
             <div className="flex items-baseline gap-2.5">
-              <span className="font-mono text-xs text-accent">LIVE</span>
-              <h2 className="font-serif text-xl font-medium">Mirror Feed</h2>
+              <span className="font-mono text-xs text-accent">
+                {fittedResultUrl ? "RESULT" : "MIRROR"}
+              </span>
+              <h2 className="font-serif text-xl font-medium">
+                {fittedResultUrl ? "Fitted Portrait Comparison" : "Camera Feed"}
+              </h2>
             </div>
 
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setShowSelfPreview((v) => !v)}
-                className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
-              >
-                {showSelfPreview ? "Hide Camera PiP" : "Show Camera PiP"}
-              </button>
-              {connected && (
-                <button
-                  type="button"
-                  onClick={handleSnapshot}
-                  className="inline-flex items-center gap-1.5 border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-foreground"
-                >
-                  <Download className="h-3 w-3" strokeWidth={1.5} />
-                  <span>Snapshot</span>
-                </button>
+              {fittedResultUrl ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFittedResultUrl(null);
+                      setConnectionState(cameraActive ? "camera live (free)" : "standby");
+                    }}
+                    className="inline-flex items-center gap-1.5 border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-foreground"
+                  >
+                    <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Return to Camera</span>
+                  </button>
+                  <a
+                    href={fittedResultUrl}
+                    download="vestiai-mirror-fitting.jpg"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
+                  >
+                    <Download className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Download</span>
+                  </a>
+                </>
+              ) : (
+                <>
+                  {decartMode && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSelfPreview((v) => !v)}
+                      className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
+                    >
+                      {showSelfPreview ? "Hide Camera PiP" : "Show Camera PiP"}
+                    </button>
+                  )}
+                  {decartMode && connected && (
+                    <button
+                      type="button"
+                      onClick={handleWebRTCSnapshot}
+                      className="inline-flex items-center gap-1.5 border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-foreground"
+                    >
+                      <Download className="h-3 w-3" strokeWidth={1.5} />
+                      <span>Snapshot</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          <div className="relative aspect-video w-full overflow-hidden border border-border bg-surface">
-            <video
-              id="video-output"
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              className="h-full w-full object-cover"
-            />
-
-            {!connected && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface/90 p-8 text-center">
-                <Camera className="h-8 w-8 text-muted-foreground" strokeWidth={1.25} />
-                <p className="mt-4 font-serif text-2xl font-normal">
-                  {connecting ? "Connecting to Decart WebRTC..." : "Real-Time Garment Mirror"}
+          {/* Canvas Area */}
+          {fittedResultUrl && capturedFrameUrl ? (
+            <div className="mx-auto max-w-md space-y-3">
+              <CompareSlider
+                beforeSrc={capturedFrameUrl}
+                afterSrc={fittedResultUrl}
+                beforeLabel="CAPTURED"
+                afterLabel="FITTED"
+              />
+              {generationTimeMs && (
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
+                  Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via free Open VTON
                 </p>
-                <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Stream your webcam directly through <code className="font-mono">{modelId}</code> using a short-lived token. Select any garment on the right to swap silhouettes live.
-                </p>
-              </div>
-            )}
+              )}
+            </div>
+          ) : (
+            <div className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-surface">
+              {/* Remote Decart video stream if in WebRTC mode */}
+              {decartMode && (
+                <video
+                  id="video-output"
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="h-full w-full object-cover"
+                />
+              )}
 
-            {/* Local Self-View PiP */}
-            <video
-              ref={localVideoRef}
-              autoPlay
-              muted
-              playsInline
-              className={`absolute bottom-3 right-3 h-28 w-40 border border-white/30 bg-black object-cover shadow-md transition-opacity ${
-                showSelfPreview && (connected || connecting) ? "opacity-100" : "opacity-0 pointer-events-none"
-              }`}
-            />
-          </div>
+              {/* Primary camera video element */}
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className={
+                  decartMode
+                    ? `absolute bottom-3 right-3 h-28 w-40 border border-white/30 bg-black object-cover shadow-md transition-opacity ${
+                        showSelfPreview && (connected || connecting)
+                          ? "opacity-100"
+                          : "opacity-0 pointer-events-none"
+                      }`
+                    : `h-full w-full -scale-x-100 object-cover ${
+                        cameraActive ? "block" : "hidden"
+                      }`
+                }
+              />
 
-          {/* Connect / Disconnect + Live Prompt Input */}
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-            {!connected ? (
+              {applyingState && !decartMode && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/80 backdrop-blur-xs">
+                  <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-accent" />
+                  <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.18em]">
+                    Synthesizing Garment Fit...
+                  </p>
+                </div>
+              )}
+
+              {!cameraActive && !connected && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface/90 p-8 text-center">
+                  <Camera className="h-8 w-8 text-muted-foreground" strokeWidth={1.25} />
+                  <p className="mt-4 font-serif text-2xl font-normal">
+                    {connecting ? "Initializing Camera..." : "Studio Fitting Mirror"}
+                  </p>
+                  <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
+                    Enable your camera, pick a garment from the wardrobe strip, and capture a crisp still frame for free Open VTON try-on.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Action Bar */}
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+            {!cameraActive ? (
               <button
                 type="button"
                 disabled={connecting}
-                onClick={connectStream}
+                onClick={startMirrorCamera}
                 className="inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent disabled:opacity-50"
               >
                 <Camera className="h-4 w-4" strokeWidth={1.5} />
-                <span>{connecting ? "Connecting..." : "Start Live Mirror"}</span>
+                <span>{connecting ? "Starting..." : "Start Camera Mirror"}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={disconnectStream}
-                className="inline-flex shrink-0 items-center justify-center gap-2 border border-destructive bg-destructive px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-white"
-              >
-                <CameraOff className="h-4 w-4" strokeWidth={1.5} />
-                <span>Disconnect</span>
-              </button>
+              <>
+                {!decartMode && (
+                  <button
+                    type="button"
+                    disabled={applyingState}
+                    onClick={captureAndFitFree}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent disabled:opacity-50"
+                  >
+                    <Camera className="h-4 w-4" strokeWidth={1.5} />
+                    <span>{applyingState ? "Synthesizing..." : "Capture & Fit Look"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={disconnectStream}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 border border-border bg-card px-5 py-3 text-xs font-medium uppercase tracking-[0.16em] text-foreground hover:border-destructive hover:text-destructive"
+                >
+                  <CameraOff className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Stop Camera</span>
+                </button>
+              </>
             )}
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (connected) applyUpdate(prompt);
-              }}
-              className="flex flex-1 gap-2"
-            >
-              <input
-                type="text"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe outfit change or styling..."
-                className="flex-1 border border-border bg-background px-4 py-2.5 text-xs focus:border-foreground focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!connected || applyingState}
-                className="inline-flex items-center gap-1.5 border border-border px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors hover:border-foreground disabled:opacity-40"
+            {decartMode && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (connected) applyDecartUpdate(prompt);
+                }}
+                className="flex flex-1 gap-2"
               >
-                <Send className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span>{applyingState ? "Updating" : "Apply"}</span>
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Describe outfit change or styling..."
+                  className="flex-1 border border-border bg-background px-4 py-2.5 text-xs focus:border-foreground focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!connected || applyingState}
+                  className="inline-flex items-center gap-1.5 border border-border px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors hover:border-foreground disabled:opacity-40"
+                >
+                  <Send className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>{applyingState ? "Updating" : "Apply"}</span>
+                </button>
+              </form>
+            )}
           </div>
         </div>
 
@@ -453,15 +666,17 @@ export default function LiveMirror() {
         <div className="lg:col-span-4 border border-border bg-card p-5 flex flex-col justify-between space-y-5">
           <div>
             <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
-              <h2 className="font-serif text-xl font-medium">Live Wardrobe</h2>
-              <label className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={enhancePrompt}
-                  onChange={(e) => setEnhancePrompt(e.target.checked)}
-                />
-                <span>Enhance</span>
-              </label>
+              <h2 className="font-serif text-xl font-medium">Mirror Wardrobe</h2>
+              {decartMode && (
+                <label className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enhancePrompt}
+                    onChange={(e) => setEnhancePrompt(e.target.checked)}
+                  />
+                  <span>Enhance</span>
+                </label>
+              )}
             </div>
 
             <input
@@ -495,7 +710,7 @@ export default function LiveMirror() {
             )}
 
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground mb-2.5">
-              Click to Swap Garment Live
+              Select Piece to Try On
             </p>
             <div className="grid grid-cols-2 gap-3 max-h-[360px] overflow-y-auto pr-1">
               {catalogue.map((prod) => {
@@ -526,7 +741,9 @@ export default function LiveMirror() {
           </div>
 
           <p className="border-t border-border pt-3 text-[11px] leading-relaxed text-muted-foreground">
-            Powered by <code className="font-mono">@decartai/sdk</code> WebRTC streaming. Short-lived tokens expire after 300s and never expose your master key.
+            {decartMode
+              ? "Live streaming via @decartai/sdk WebRTC with short-lived 300s tokens."
+              : "Free camera snapshot synthesis powered by IDM-VTON & OOTDiffusion. Captures are stripped of EXIF tags before processing."}
           </p>
         </div>
       </div>

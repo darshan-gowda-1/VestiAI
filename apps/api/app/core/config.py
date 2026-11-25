@@ -29,7 +29,14 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_ENABLED: bool = False
 
-    # Decart Lucy Image 2
+    # AI Virtual Try-On Providers
+    # "auto" -> uses optional free Gemini key if present, else zero-key FreeVTONProvider
+    AI_PROVIDER: str = "auto"
+    HF_TOKEN: str = ""
+    GEMINI_API_KEY: str = ""
+    GEMINI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
+
+    # Optional Decart Lucy Image 2 / Live Mirror WebRTC
     DECART_API_KEY: str = ""
     DECART_API_URL: str = "https://api.decart.ai/v1/generate/lucy-image-2"
     DECART_IMAGE_MODEL: str = "lucy-image-2"
@@ -80,6 +87,14 @@ class Settings(BaseSettings):
     @property
     def decart_configured(self) -> bool:
         return bool(self.DECART_API_KEY and self.DECART_API_KEY != "replace_me")
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY != "replace_me")
+
+    @property
+    def hf_token_configured(self) -> bool:
+        return bool(self.HF_TOKEN and self.HF_TOKEN != "replace_me")
 
     model_config = SettingsConfigDict(
         env_file=[str(ROOT_DIR / ".env"), str(API_DIR / ".env")],

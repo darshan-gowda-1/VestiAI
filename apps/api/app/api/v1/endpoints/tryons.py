@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.models.product import Product
 from app.models.tryon import TryOnJob
 from app.models.user import User, UserImage
+from app.providers.factory import get_active_provider_metadata
 from app.schemas.all import TryOnCreateRequest, TryOnJobResponse, TryOnResultResponse
 from app.services.prompt_service import PROMPT_VERSION
 from app.storage.r2 import storage
@@ -125,6 +126,8 @@ async def create_tryon_job(
                 detail="Catalogue product not found",
             )
 
+    active_provider, active_model, _ = get_active_provider_metadata()
+
     job = TryOnJob(
         user_id=current_user.id,
         person_image_id=payload.person_image_id,
@@ -133,8 +136,8 @@ async def create_tryon_job(
         category=payload.category,
         resolution=payload.resolution,
         status="queued",
-        provider="decart" if settings.decart_configured else "mock",
-        model_name=settings.DECART_IMAGE_MODEL,
+        provider=active_provider,
+        model_name=active_model,
         prompt_version=PROMPT_VERSION,
     )
     db.add(job)
