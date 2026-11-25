@@ -70,14 +70,25 @@ def test_gemini_provider_requires_api_key():
 
 
 def test_free_vton_category_routing():
-    """Verify upper garments route to IDM-VTON first and dresses/bottoms route to OOTD-DC."""
-    upper = [s.key for s in select_spaces_for_category("shirt")]
-    assert upper[0] == "idm_vton"
-    assert "nymbo_vton" in upper
+    """Verify category-specialized routing sends outerwear/dresses/bottoms to FitDiT and shirts to IDM-VTON."""
+    jacket = [s.key for s in select_spaces_for_category("jacket")]
+    assert jacket[0] == "fitdit_outerwear"
+    assert "leffa_hd" in jacket
+    assert "idm_vton" in jacket
+
+    shirt = [s.key for s in select_spaces_for_category("shirt")]
+    assert shirt[0] == "idm_vton"
+    assert "leffa_hd" in shirt
+    assert "nymbo_vton" in shirt
 
     dress = [s.key for s in select_spaces_for_category("dress")]
-    assert dress[0] == "ootd_dc"
-    assert "fashn_vton" in dress
+    assert dress[0] == "fitdit_dress"
+    assert "leffa_dc" in dress
+    assert "ootd_dc" in dress
+
+    trousers = [s.key for s in select_spaces_for_category("trousers")]
+    assert trousers[0] == "fitdit_lower"
+    assert "leffa_dc" in trousers
 
 
 def test_free_vton_blocks_untrusted_result_origin():
@@ -99,8 +110,8 @@ async def test_free_vton_provider_failover_and_output(monkeypatch):
     sample_output = _make_sample_jpeg((90, 100, 120), size=(768, 1024))
     calls = []
 
-    async def mock_run_space(self, space, person_jpeg, garment_jpeg, category, prompt):
-        calls.append(space.key)
+    async def mock_run_space(self, space, person_jpeg, garment_jpeg, category, garment_description):
+        calls.append((space.key, garment_description))
         if space.key == "idm_vton":
             raise RuntimeError("ZeroGPU anonymous quota exceeded")
         return sample_output, f"{space.space_id}:evt_test_123"
@@ -110,14 +121,18 @@ async def test_free_vton_provider_failover_and_output(monkeypatch):
     result = await provider.generate_tryon(
         person_image=person,
         garment_image=garment,
-        prompt="Editorial shirt test",
+        prompt="Edit the clothing worn by the person...",
         resolution="480p",
         category="shirt",
+        garment_description="Brushed Oxford Poplin Shirt",
     )
 
-    assert calls == ["idm_vton", "nymbo_vton"]
+    assert calls == [
+        ("idm_vton", "Brushed Oxford Poplin Shirt"),
+        ("leffa_hd", "Brushed Oxford Poplin Shirt"),
+    ]
     assert result.provider_name == "free_vton"
-    assert result.model_name == "nymbo-idm-vton"
+    assert result.model_name == "leffa-viton-hd"
     assert result.cost_usd == 0.0
     assert result.resolution == "480p"
     out_img = Image.open(BytesIO(result.image_data))

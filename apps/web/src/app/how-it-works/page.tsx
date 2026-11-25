@@ -26,9 +26,10 @@ export default function HowItWorksPage() {
               Still-Image Neural Synthesis
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              VestiAI integrates specialized open-source virtual try-on architectures—principally{" "}
-              <strong>IDM-VTON</strong> for upper-body tailoring and{" "}
-              <strong>OOTDiffusion</strong> for outerwear, dresses, and lower-body silhouettes—with optional support for Google Gemini image editing. Unlike 3D avatar systems, the model receives your original portrait alongside a garment reference and synthesizes realistic drape constrained cleanly to the target garment region.
+              VestiAI routes each garment category to the open-source virtual try-on model best suited to its drape:{" "}
+              <strong>FitDiT</strong> (with extended outerwear bounds so blazers, trench coats, and dresses drape naturally past the waist),{" "}
+              <strong>IDM-VTON</strong> (for shirts and knitwear with crisp collar and sleeve tailoring), and{" "}
+              <strong>Leffa / OOTDiffusion</strong> failovers, plus optional Google Gemini image editing.
             </p>
           </section>
 

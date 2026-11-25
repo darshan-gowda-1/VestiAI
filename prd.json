@@ -92,6 +92,19 @@
         "All backend pytest suite and Next.js production build pass with zero errors"
       ],
       "passes": true
+    },
+    {
+      "id": "STORY-008",
+      "title": "Upgrade Free VTON quality with FitDiT outerwear routing and 4:4:4 crisp encoding",
+      "description": "Add BoyuanJiang/FitDiT (expanded bottom mask for full-length blazers/coats/dresses) and Leffa to FreeVTONProvider, separate pure garment descriptions for VTON encoders, enable 4:4:4 chroma output, and allow optional styling note in Studio.",
+      "acceptanceCriteria": [
+        "Jackets, blazers, and trench coats route to FitDiT with offset_bottom expansion so outerwear drapes naturally past the waist",
+        "Shirts and knitwear use IDM-VTON with clean garment-only conditioning and aspect-ratio crop protection",
+        "Output JPEG formatting uses 4:4:4 chroma subsampling (quality=95) without detail loss",
+        "Optional garment styling note flows cleanly from Studio UI through backend to AI provider",
+        "All pytest tests, ESLint, Next.js build, and live blazer visual verification pass"
+      ],
+      "passes": true
     }
   ]
 }

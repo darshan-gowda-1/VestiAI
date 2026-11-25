@@ -6,6 +6,7 @@ from app.services.prompt_service import (
     BASE_PROMPT,
     CATEGORY_PROMPTS,
     PROMPT_VERSION,
+    build_garment_description,
     build_prompt,
     get_available_categories,
 )
@@ -47,3 +48,18 @@ def test_build_prompt_sanitizes_long_description():
     prompt = build_prompt("shirt", product_description=long_desc)
     # Should not include all 1000 characters
     assert len(prompt) < len(BASE_PROMPT) + len(CATEGORY_PROMPTS["shirt"]) + 600
+
+
+def test_build_garment_description_clean_and_no_edit_meta():
+    """Verify VTON garment descriptors omit image-editing meta instructions."""
+    desc = build_garment_description(
+        "jacket",
+        product_name="Atelier Charcoal Wool Blazer",
+        garment_note="worn open over t-shirt",
+    )
+    assert "Atelier Charcoal Wool Blazer" in desc
+    assert "worn open over t-shirt" in desc
+    assert "Edit the clothing" not in desc
+
+    fallback = build_garment_description("shirt")
+    assert "shirt" in fallback.lower()

@@ -1,13 +1,13 @@
 """
-VestiAI - Prompt Template Service
+VestiAI - Prompt & Garment Description Service
 
-Manages versioned prompt templates for virtual try-on generation.
-The backend constructs prompts — the frontend never sends raw prompts to the AI.
+Manages versioned prompt templates for multimodal editors (Gemini, Decart)
+and clean garment-only descriptors for dedicated VTON diffusion encoders
+(IDM-VTON, FitDiT, Leffa).
 """
 
-
 # Current prompt template version
-PROMPT_VERSION = "1.0.0"
+PROMPT_VERSION = "1.1.0"
 
 BASE_PROMPT = (
     "Edit the clothing worn by the person in the original image using the provided "
@@ -49,34 +49,69 @@ CATEGORY_PROMPTS = {
     ),
 }
 
+DEFAULT_GARMENT_LABELS = {
+    "tshirt": "casual crewneck top or knit sweater",
+    "shirt": "tailored long-sleeve button-down collared shirt",
+    "jacket": "tailored outerwear jacket, blazer, or trench coat worn over torso",
+    "dress": "full-length editorial dress",
+    "trousers": "tailored full-length trousers",
+    "skirt": "midi or structured skirt",
+}
+
 
 def build_prompt(
     category: str,
     product_description: str | None = None,
 ) -> str:
     """
-    Build the full prompt for a virtual try-on generation.
+    Build the full instruction prompt for multimodal virtual try-on models.
 
     Args:
         category: Garment category (e.g., 'tshirt', 'shirt', 'jacket')
-        product_description: Optional additional product description
+        product_description: Optional product description or user styling note
 
     Returns:
         Complete prompt string
     """
     parts = [BASE_PROMPT]
 
-    # Add category-specific instructions
     category_key = category.lower().strip()
     if category_key in CATEGORY_PROMPTS:
         parts.append(CATEGORY_PROMPTS[category_key])
 
-    # Add product description if provided
     if product_description:
-        sanitized = product_description.strip()[:500]  # Limit length
-        parts.append(f"The garment is described as: {sanitized}")
+        sanitized = product_description.strip()[:500]
+        if sanitized:
+            parts.append(f"The garment is described as: {sanitized}")
 
     return " ".join(parts)
+
+
+def build_garment_description(
+    category: str,
+    product_name: str | None = None,
+    product_description: str | None = None,
+    garment_note: str | None = None,
+) -> str:
+    """
+    Build a clean, concise garment-only descriptor for VTON models (IDM-VTON / Leffa).
+    Unlike edit-instruction prompts, VTON encoders expect text describing only the garment itself.
+    """
+    parts: list[str] = []
+    if product_name:
+        parts.append(product_name.strip()[:100])
+    if product_description:
+        parts.append(product_description.strip()[:160])
+    if garment_note:
+        cleaned_note = garment_note.strip()[:140]
+        if cleaned_note:
+            parts.append(cleaned_note)
+
+    if parts:
+        return ", ".join(parts)[:240]
+
+    category_key = (category or "jacket").lower().strip()
+    return DEFAULT_GARMENT_LABELS.get(category_key, f"{category_key} garment")
 
 
 def get_available_categories() -> list[str]:

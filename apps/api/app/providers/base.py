@@ -29,6 +29,7 @@ class VirtualTryOnProvider(ABC):
         prompt: str,
         resolution: str = "720p",
         category: str = "jacket",
+        garment_description: Optional[str] = None,
     ) -> TryOnResult:
         """
         Generate a virtual try-on image.
@@ -36,9 +37,10 @@ class VirtualTryOnProvider(ABC):
         Args:
             person_image: Original person photograph bytes
             garment_image: Garment reference image bytes
-            prompt: Clothing editing instructions
+            prompt: Full multimodal editing instruction prompt
             resolution: Output resolution (480p or 720p)
             category: Normalized garment category slug
+            garment_description: Concise garment-only text description for VTON encoders
 
         Returns:
             TryOnResult with generated image data and metadata

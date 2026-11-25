@@ -19,13 +19,19 @@ def _ensure_rgb(img: Image.Image) -> Image.Image:
     return img
 
 
-def normalize_to_jpeg(raw_bytes: bytes, max_dim: int = 2048, quality: int = 92) -> bytes:
-    """Normalize input image (PNG/WebP/EXIF-rotated JPEG) into clean RGB JPEG bytes."""
+def inspect_image_size(raw_bytes: bytes) -> tuple[int, int]:
+    """Return (width, height) after applying EXIF orientation."""
+    img = ImageOps.exif_transpose(Image.open(BytesIO(raw_bytes)))
+    return img.size
+
+
+def normalize_to_jpeg(raw_bytes: bytes, max_dim: int = 2048, quality: int = 95) -> bytes:
+    """Normalize input image (PNG/WebP/EXIF-rotated JPEG) into crisp 4:4:4 RGB JPEG bytes."""
     img = Image.open(BytesIO(raw_bytes))
     img = _ensure_rgb(ImageOps.exif_transpose(img))
     img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
     buf = BytesIO()
-    img.save(buf, format="JPEG", quality=quality)
+    img.save(buf, format="JPEG", quality=quality, subsampling=0)
     return buf.getvalue()
 
 
@@ -35,8 +41,8 @@ def validate_and_format_output(
     resolution: Optional[str] = None,
 ) -> bytes:
     """
-    Verify provider response bytes decode as a real image and normalize to JPEG.
-    Applies target max bounding dimension when resolution ('480p' or '720p') is specified.
+    Verify provider response bytes decode as a real image and normalize to 4:4:4 JPEG.
+    Applies bounded dimensions when resolution ('480p' or '720p') is specified.
     """
     if not data or len(data) < 1000:
         raise RuntimeError(f"{provider_label} returned an empty or truncated response")
@@ -52,8 +58,8 @@ def validate_and_format_output(
     if resolution == "480p":
         img.thumbnail((720, 720), Image.Resampling.LANCZOS)
     elif resolution == "720p":
-        img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        img.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
 
     out = BytesIO()
-    img.save(out, format="JPEG", quality=92)
+    img.save(out, format="JPEG", quality=95, subsampling=0)
     return out.getvalue()

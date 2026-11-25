@@ -5,6 +5,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -14,7 +15,7 @@ from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
 from app.providers.factory import create_active_provider
-from app.services.prompt_service import build_prompt
+from app.services.prompt_service import build_garment_description, build_prompt
 from app.storage.r2 import storage
 from app.workers.celery_app import celery_app
 
@@ -25,7 +26,7 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
-async def process_tryon_async(job_id_str: str) -> None:
+async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = None) -> None:
     """Async execution logic for try-on generation."""
     job_id = uuid.UUID(job_id_str)
 
@@ -50,6 +51,7 @@ async def process_tryon_async(job_id_str: str) -> None:
 
             # 2. Load garment image bytes (from user upload or catalogue product)
             garment_img_bytes = None
+            product_name = None
             product_desc = None
 
             if job.garment_image_id:
@@ -68,6 +70,7 @@ async def process_tryon_async(job_id_str: str) -> None:
                 prod = (await session.execute(stmt_prod)).scalar_one_or_none()
                 if not prod:
                     raise ValueError("Selected catalogue product not found")
+                product_name = prod.name
                 product_desc = prod.description
                 if garment_img_bytes is None:
                     if not prod.images:
@@ -77,10 +80,17 @@ async def process_tryon_async(job_id_str: str) -> None:
             if garment_img_bytes is None:
                 raise ValueError("Either a garment image or catalogue product must be provided")
 
-            # 3. Build controlled server-side prompt
-            prompt = build_prompt(job.category, product_desc)
+            # 3. Build controlled server-side edit prompt & concise VTON garment descriptor
+            combined_note = " ".join(filter(None, [product_desc, garment_note])) or None
+            prompt = build_prompt(job.category, combined_note)
+            garment_desc = build_garment_description(
+                job.category,
+                product_name=product_name,
+                product_description=product_desc,
+                garment_note=garment_note,
+            )
 
-            # 4. Select AI provider (defaults to free Open VTON with zero API keys needed)
+            # 4. Select AI provider (defaults to category-specialized free Open VTON)
             provider = create_active_provider()
 
             # 5. Execute AI generation
@@ -90,6 +100,7 @@ async def process_tryon_async(job_id_str: str) -> None:
                 prompt=prompt,
                 resolution=job.resolution,
                 category=job.category,
+                garment_description=garment_desc,
             )
 
             # 6. Store generated image
@@ -130,6 +141,6 @@ async def process_tryon_async(job_id_str: str) -> None:
 
 
 @celery_app.task(name="tasks.process_tryon", bind=True, max_retries=0)
-def process_tryon_task(self, job_id_str: str):
+def process_tryon_task(self, job_id_str: str, garment_note: Optional[str] = None):
     """Celery task entry point (no blind retries to avoid double-billing)."""
-    asyncio.run(process_tryon_async(job_id_str))
+    asyncio.run(process_tryon_async(job_id_str, garment_note=garment_note))

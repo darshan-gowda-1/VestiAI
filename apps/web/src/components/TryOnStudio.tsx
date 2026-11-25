@@ -42,12 +42,14 @@ export default function TryOnStudio() {
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
 
   const [category, setCategory] = useState<Category>("jacket");
+  const [garmentNote, setGarmentNote] = useState("");
   const [resolution, setResolution] = useState<"720p" | "480p">("720p");
   const [consentAccepted, setConsentAccepted] = useState(false);
 
   const [status, setStatus] = useState<Status>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [resultModelName, setResultModelName] = useState<string | null>(null);
   const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"slider" | "side" | "result">("slider");
@@ -166,19 +168,21 @@ export default function TryOnStudio() {
         product_id: selectedProduct?.id,
         category,
         resolution,
+        ...(garmentNote.trim() ? { garment_note: garmentNote.trim() } : {}),
       });
 
       setStatus("processing");
-      setStatusMessage("Synthesizing garment fit via Open VTON Studio...");
+      setStatusMessage("Synthesizing tailored drape via FitDiT / IDM-VTON...");
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
-          setStatusMessage("Rendering fabric drape, folds, and natural lighting...");
+          setStatusMessage("Rendering fabric structure, folds, and natural studio lighting...");
         }
       });
 
       if (finalJob.status === "completed" && finalJob.result?.result_url) {
         setResultUrl(finalJob.result.result_url);
+        setResultModelName(finalJob.model_name || null);
         setGenerationTimeMs(finalJob.result.generation_time_ms || null);
         setStatus("completed");
         setStatusMessage("Fitting complete.");
@@ -194,6 +198,7 @@ export default function TryOnStudio() {
   const handleReset = () => {
     setStatus("idle");
     setResultUrl(null);
+    setResultModelName(null);
     setGenerationTimeMs(null);
     setError(null);
   };
@@ -252,7 +257,7 @@ export default function TryOnStudio() {
                 ? "Gemini Studio · Free Tier"
                 : systemStatus.provider === "decart"
                 ? "Decart Lucy Image 2 · Live"
-                : "Open VTON Studio · Free"}
+                : "FitDiT · IDM-VTON Studio · Free"}
             </span>
           </div>
         </div>
@@ -465,7 +470,7 @@ export default function TryOnStudio() {
               Garment Category
             </p>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
-              {CATEGORIES.map((c) => (
+                {CATEGORIES.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -480,6 +485,25 @@ export default function TryOnStudio() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Optional Garment Note */}
+          <div className="mt-4">
+            <label
+              htmlFor="garment-note"
+              className="block font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground"
+            >
+              Garment Detail Note (Optional)
+            </label>
+            <input
+              id="garment-note"
+              type="text"
+              maxLength={240}
+              value={garmentNote}
+              onChange={(e) => setGarmentNote(e.target.value)}
+              placeholder="e.g. tailored charcoal wool blazer, relaxed fit"
+              className="mt-1.5 w-full border border-border bg-background px-3 py-2 text-xs focus:border-foreground focus:outline-none"
+            />
           </div>
         </div>
 
@@ -550,6 +574,7 @@ export default function TryOnStudio() {
                 {generationTimeMs && (
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
                     Synthesized in {(generationTimeMs / 1000).toFixed(1)}s · {resolution}
+                    {resultModelName ? ` · ${resultModelName}` : ""}
                   </p>
                 )}
 

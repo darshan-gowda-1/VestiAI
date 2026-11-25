@@ -4,6 +4,7 @@ VestiAI AI Provider - Mock (Development & Testing ONLY)
 import time
 import logging
 from io import BytesIO
+from typing import Optional
 
 from PIL import Image
 
@@ -28,6 +29,7 @@ class MockProvider(VirtualTryOnProvider):
         prompt: str,
         resolution: str = "720p",
         category: str = "jacket",
+        garment_description: Optional[str] = None,
     ) -> TryOnResult:
         logger.warning("MockProvider is generating a placeholder — NOT for production use")
 

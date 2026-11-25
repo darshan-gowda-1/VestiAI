@@ -1,14 +1,16 @@
 # VestiAI Project State
 
 ## Current Focus
-Phase 1–8 Completed — Free Open VTON Studio Ready (`STORY-001` through `STORY-007` passing)
+Phase 1–8 Completed — Quality-Upgraded Category-Specialized Free VTON Studio (`STORY-001` through `STORY-008` passing)
 
 ## Phase History
-- **Phase 1 (Project Foundation)**: Monorepo initialized (`apps/web`, `apps/api`), Docker Compose & deployment manifests created, documentation complete.
-- **Phase 2 (Design & Frontend)**: Luxury fashion atelier UI built (`/`, `/studio`, `/live`, `/products`, `/dashboard`, `/login`, `/register`, `/how-it-works`, `/privacy`, `/terms`).
-- **Phase 3–6 (Backend, Storage, Queue & Providers)**: Portable SQLAlchemy models (SQLite local dev + PostgreSQL prod), EXIF-stripped local/R2 storage, FastAPI BackgroundTasks + Celery worker, and `FreeVTONProvider` (`IDM-VTON`, `OOTDiffusion`, `FASHN-VTON-1.5`) as zero-key default with optional `GeminiProvider` and `DecartProvider`.
-- **Phase 7–8 (Verification & Live Mirror)**: Added free Webcam Capture Fitting Mode on `/live`, verified 23/23 pytest tests, 0 ESLint errors, clean Next.js build across 14 routes, and real image generation from live Hugging Face Open VTON Spaces.
+- **Phase 1–7**: Monorepo, luxury editorial UI, portable SQLite/PostgreSQL ORM, EXIF-stripped local/R2 storage, guest + JWT auth, Free Webcam Capture Mirror, and Lookbook Archive.
+- **Phase 8 (VTON Quality Upgrade — STORY-008)**:
+  - **Outerwear / Jackets / Blazers / Trenches**: `BoyuanJiang/FitDiT` with `offset_bottom=195` so coats & blazers drape naturally past the belt line without waist clipping.
+  - **Shirts & Knitwear**: `yisol/IDM-VTON` (35 steps) with clean garment-only descriptions and automatic aspect-ratio crop protection.
+  - **Dresses & Bottoms**: `BoyuanJiang/FitDiT` (`Dresses` / `Lower-body`) -> `franciszzj/Leffa` -> `OOTDiffusion-DC` -> `FASHN-VTON-1.5`.
+  - **Chroma & Detail**: Crisp `4:4:4` (`subsampling=0`, `quality=95`) JPEG formatting + optional `garment_note` styling field in Studio.
 
 ## Active Configuration
-- **Default AI Provider**: `free_vton` (`IDM-VTON / OOTDiffusion`, \$0.00, no API keys required).
-- **Optional Upgrades**: Set `HF_TOKEN` (dedicated Hugging Face ZeroGPU quota), `GEMINI_API_KEY` (Google AI Studio free tier), or `DECART_API_KEY` (real-time WebRTC Mirror streaming) in `.env`.
+- **Default AI Provider**: `free_vton` (`fitdit / idm-vton`, `$0.00`, zero keys required).
+- **Optional Keys**: `HF_TOKEN` (dedicated ZeroGPU quota), `GEMINI_API_KEY` (Google AI Studio), or `DECART_API_KEY` (live WebRTC Mirror).

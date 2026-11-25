@@ -32,6 +32,7 @@ class GeminiProvider(VirtualTryOnProvider):
         prompt: str,
         resolution: str = "720p",
         category: str = "jacket",
+        garment_description: Optional[str] = None,
     ) -> TryOnResult:
         if resolution not in ("480p", "720p"):
             raise ValueError(f"Unsupported resolution: {resolution}. Use 480p or 720p.")

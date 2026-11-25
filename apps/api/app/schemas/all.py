@@ -74,6 +74,7 @@ class TryOnCreateRequest(BaseModel):
     product_id: Optional[uuid.UUID] = None
     category: str = Field(..., pattern="^(tshirt|shirt|jacket|dress|trousers|skirt)$")
     resolution: str = Field("720p", pattern="^(480p|720p)$")
+    garment_note: Optional[str] = Field(None, max_length=240)
 
 
 class TryOnResultResponse(BaseModel):

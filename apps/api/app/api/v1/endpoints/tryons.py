@@ -152,9 +152,9 @@ async def create_tryon_job(
 
     # Dispatch via Celery in production or FastAPI BackgroundTasks locally
     if settings.CELERY_ENABLED:
-        process_tryon_task.delay(str(job.id))
+        process_tryon_task.delay(str(job.id), payload.garment_note)
     else:
-        background_tasks.add_task(process_tryon_async, str(job.id))
+        background_tasks.add_task(process_tryon_async, str(job.id), payload.garment_note)
 
     return await _serialize_job(job, db)
 

@@ -26,13 +26,13 @@ def get_active_provider_metadata() -> tuple[str, str, bool]:
         return ("gemini", settings.GEMINI_IMAGE_MODEL, True)
 
     if mode == "free_vton":
-        return ("free_vton", "idm-vton / ootdiffusion", True)
+        return ("free_vton", "fitdit / idm-vton", True)
 
     # Auto mode: prefer user's optional free Gemini key if configured, else 100% free Open VTON
     if settings.gemini_configured:
         return ("gemini", settings.GEMINI_IMAGE_MODEL, True)
 
-    return ("free_vton", "idm-vton / ootdiffusion", True)
+    return ("free_vton", "fitdit / idm-vton", True)
 
 
 def create_active_provider() -> VirtualTryOnProvider:

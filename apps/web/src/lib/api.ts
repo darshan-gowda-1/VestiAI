@@ -250,6 +250,7 @@ class ApiClient {
       product_id?: string;
       category: string;
       resolution?: "480p" | "720p";
+      garment_note?: string;
     }) =>
       this.request<TryOnJobItem>("/tryons", {
         method: "POST",
