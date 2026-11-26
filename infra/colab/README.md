@@ -27,8 +27,17 @@ All image generation executes remotely — either via the default free cloud rou
 ---
 
 ## Connecting Colab to VestiAI Studio
-1. Open either notebook in **Google Colab** (`colab.research.google.com`).
-2. Set **Runtime -> Change runtime type -> T4 / L4 / A100 GPU**.
-3. Run all cells; copy the printed **Tunnel URL** (`https://....trycloudflare.com`) and **Worker Token**.
-4. Open **http://localhost:3000/studio** -> click **Connect Colab GPU** -> paste URL & Token -> click **Connect GPU**.
-   - Check **External GPU Only (no cloud Space fallback)** if you want jobs to run strictly on your connected External GPU rather than falling back when Colab disconnects.
+
+> **Important:** Never copy-paste raw `.ipynb` file text into a Colab code cell (`NameError: name 'null' is not defined`). Either upload the `.ipynb` file OR paste one of the single-cell `.py` scripts below:
+
+- **Method 1 — Upload Notebook**:
+  1. Open **Google Colab** (`colab.research.google.com`) → **File → Upload notebook** and select `VestiAI_CatVTON_Flux_GPU_Worker.ipynb` or `VestiAI_External_GPU_Worker.ipynb`.
+  2. Set **Runtime → Change runtime type → T4 / L4 / A100 GPU**, click **Runtime → Run all**.
+- **Method 2 — Copy & Paste 1-Cell Python Script**:
+  1. Open a blank notebook in **Google Colab**, set **Runtime → Change runtime type → T4 GPU**.
+  2. Copy all of `colab_catvton_flux_cell.py` (for CatVTON-Flux) or `colab_fashn_vton_cell.py` (ungated FASHN VTON v1.5) and paste into a single code cell, then press Run.
+
+Once Cell 3 / the script finishes:
+1. Copy the printed **Tunnel URL** (`https://....trycloudflare.com`) and **Worker Token** (do not paste your `colab.research.google.com` browser URL).
+2. Open **http://localhost:3000/studio** -> click **Connect Colab GPU** -> paste URL & Token -> click **Connect GPU**.
+   - Check **External GPU Only (strict mode — do not fall back to public Hugging Face Spaces if Colab disconnects)** to guarantee jobs execute exclusively on your connected External GPU.

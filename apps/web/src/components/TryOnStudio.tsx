@@ -398,18 +398,26 @@ export default function TryOnStudio() {
               </p>
               <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
                 <li>
-                  • <strong className="text-foreground">CatVTON-Flux (FLUX.1-Fill)</strong>:{" "}
+                  • <strong className="text-foreground">CatVTON-Flux (FLUX.1-Fill)</strong>: upload{" "}
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
                     infra/colab/VestiAI_CatVTON_Flux_GPU_Worker.ipynb
                   </code>{" "}
-                  (auto-masks garments cleanly; 4-bit on T4 15GB or BF16 on L4/A100; requires gated HF_TOKEN).
+                  <em>or</em> paste{" "}
+                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                    infra/colab/colab_catvton_flux_cell.py
+                  </code>{" "}
+                  into 1 Colab cell (4-bit on T4 15GB or BF16 on L4/A100; requires gated HF_TOKEN).
                 </li>
                 <li>
-                  • <strong className="text-foreground">FASHN VTON v1.5 (Fast Ungated)</strong>:{" "}
+                  • <strong className="text-foreground">FASHN VTON v1.5 (Fast Ungated)</strong>: upload{" "}
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
                     infra/colab/VestiAI_External_GPU_Worker.ipynb
                   </code>{" "}
-                  (Apache-2.0, 2 GB download, runs fast on free Colab T4).
+                  <em>or</em> paste{" "}
+                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                    infra/colab/colab_fashn_vton_cell.py
+                  </code>{" "}
+                  (Apache-2.0, 2 GB download, zero HF token required).
                 </li>
               </ul>
             </div>

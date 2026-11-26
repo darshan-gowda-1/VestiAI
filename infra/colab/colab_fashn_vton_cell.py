@@ -1,0 +1,200 @@
+"""
+VestiAI Single-Cell Google Colab Launcher — FASHN VTON v1.5 (Apache-2.0, No HF Token Needed)
+
+HOW TO USE (Zero .ipynb upload needed):
+1. Open https://colab.research.google.com -> New notebook
+2. Runtime -> Change runtime type -> T4 / L4 / A100 GPU
+3. Paste THIS ENTIRE FILE into a single code cell (do NOT copy raw .ipynb JSON!)
+4. Click Run and paste the printed Tunnel URL & Worker Token into VestiAI Studio.
+"""
+import hmac
+import importlib
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from io import BytesIO
+from pathlib import Path
+
+
+def _setup_colab():
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA GPU not active! In Colab menu click: Runtime -> Change runtime type -> T4 GPU."
+        )
+    vram = torch.cuda.get_device_properties(0).total_memory / 1e9
+    print(f"GPU Ready: {torch.cuda.get_device_name(0)} ({vram:.1f} GB VRAM)")
+
+    repo_dir = Path("/content/fashn-vton-1.5")
+    weights_dir = repo_dir / "weights"
+    if not repo_dir.exists():
+        subprocess.run(
+            ["git", "clone", "-q", "https://github.com/fashn-AI/fashn-vton-1.5.git", str(repo_dir)],
+            check=True,
+        )
+
+    print("Installing FASHN VTON v1.5 packages...")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-q",
+            "-e",
+            str(repo_dir),
+            "fastapi",
+            "uvicorn",
+            "python-multipart",
+        ],
+        check=True,
+    )
+    if not weights_dir.exists() or not any(weights_dir.iterdir()):
+        subprocess.run(
+            [
+                sys.executable,
+                str(repo_dir / "scripts" / "download_weights.py"),
+                "--weights-dir",
+                str(weights_dir),
+            ],
+            check=True,
+        )
+    if not os.path.exists("/usr/local/bin/cloudflared"):
+        subprocess.run(
+            [
+                "curl",
+                "-sL",
+                "--output",
+                "/usr/local/bin/cloudflared",
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+            ],
+            check=True,
+        )
+        subprocess.run(["chmod", "+x", "/usr/local/bin/cloudflared"], check=True)
+
+    for candidate in (str(repo_dir / "src"), str(repo_dir)):
+        if os.path.isdir(candidate) and candidate not in sys.path:
+            sys.path.insert(0, candidate)
+    importlib.invalidate_caches()
+    return weights_dir
+
+
+def _launch_worker(weights_dir: Path):
+    import torch
+    import uvicorn
+    from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile, status
+    from fashn_vton import TryOnPipeline
+    from PIL import Image, ImageOps
+
+    worker_token = secrets.token_urlsafe(24)
+    app = FastAPI(title="VestiAI External GPU Worker", version="1.1.0")
+    gpu_lock = threading.Lock()
+    state = {"pipe": None}
+
+    def get_pipeline():
+        if state["pipe"] is None:
+            state["pipe"] = TryOnPipeline(weights_dir=str(weights_dir), device="cuda")
+        return state["pipe"]
+
+    def verify_token(x_worker_token: str = Header(default="")) -> None:
+        if not hmac.compare_digest(x_worker_token.encode("utf-8"), worker_token.encode("utf-8")):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-Worker-Token")
+
+    @app.get("/health")
+    def health(x_worker_token: str = Header(default="")):
+        verify_token(x_worker_token)
+        return {
+            "status": "healthy",
+            "service": "vestiai-gpu-worker",
+            "model": "fashn-vton-1.5",
+            "device": "cuda" if torch.cuda.is_available() else "cpu",
+            "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
+            "vram_gb": round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2),
+        }
+
+    @app.post("/tryon", dependencies=[Depends(verify_token)])
+    def run_tryon(
+        person_image: UploadFile = File(...),
+        garment_image: UploadFile = File(...),
+        category: str = Form("jacket"),
+        resolution: str = Form("720p"),
+        garment_photo_type: str = Form("flat-lay"),
+        num_timesteps: int = Form(32),
+        guidance_scale: float = Form(1.5),
+        seed: int = Form(42),
+    ):
+        c = category.lower().strip()
+        fashn_cat = "one-pieces" if c == "dress" else ("bottoms" if c in ("trousers", "skirt") else "tops")
+        p_img = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
+        g_img = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+        t0 = time.monotonic()
+        with gpu_lock:
+            pipe = get_pipeline()
+            with torch.inference_mode():
+                res = pipe(
+                    person_image=p_img,
+                    garment_image=g_img,
+                    category=fashn_cat,
+                    garment_photo_type=garment_photo_type if garment_photo_type in ("model", "flat-lay") else "flat-lay",
+                    num_samples=1,
+                    num_timesteps=max(16, min(num_timesteps, 50)),
+                    guidance_scale=guidance_scale,
+                    seed=seed,
+                    segmentation_free=True,
+                )
+        out = res.images[0].convert("RGB")
+        if resolution == "480p":
+            out.thumbnail((720, 720), Image.Resampling.LANCZOS)
+        buf = BytesIO()
+        out.save(buf, format="JPEG", quality=95, subsampling=0)
+        return Response(
+            content=buf.getvalue(),
+            media_type="image/jpeg",
+            headers={"X-Model-Name": "fashn-vton-1.5", "X-Generation-Ms": str(int((time.monotonic() - t0) * 1000))},
+        )
+
+    print("Preloading FASHN VTON v1.5 onto CUDA GPU...")
+    get_pipeline()
+    threading.Thread(
+        target=lambda: uvicorn.run(app, host="127.0.0.1", port=8001, log_level="warning"),
+        daemon=True,
+    ).start()
+
+    proc = subprocess.Popen(
+        ["/usr/local/bin/cloudflared", "tunnel", "--url", "http://127.0.0.1:8001"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    tunnel_url = None
+    t0 = time.time()
+    while time.time() - t0 < 45:
+        line = proc.stdout.readline()
+        if not line and proc.poll() is not None:
+            break
+        m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line or "")
+        if m:
+            tunnel_url = m.group(0)
+            break
+
+    if not tunnel_url:
+        raise RuntimeError("Cloudflare tunnel did not start within 45s. Please re-run this cell.")
+
+    print("=" * 64)
+    print("VestiAI FASHN VTON v1.5 GPU Worker is LIVE!")
+    print(f"Tunnel URL   : {tunnel_url}")
+    print(f"Worker Token : {worker_token}")
+    print("Paste these into VestiAI Studio -> Connect Colab GPU!")
+    print("=" * 64)
+    while proc.poll() is None:
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    _wdir = _setup_colab()
+    _launch_worker(_wdir)

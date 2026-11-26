@@ -93,3 +93,8 @@
 - Completed: Blocked raw notebook/repo webpage URLs (colab.research.google.com, kaggle.com, github.com, huggingface.co) and wrapped JSONDecodeError in apps/api/app/providers/remote_gpu.py + frontend TryOnStudio.tsx validation/error styling; increased Cloudflare tunnel wait to 45s in both Colab notebooks.
 - Architectural Notes: Prevents cryptic "Expecting value: line 1 column 1 (char 0)" when a user pastes the Colab browser URL instead of the trycloudflare.com URL printed by Cell 3.
 - Gotchas & Learnings: json.decoder.JSONDecodeError subclasses ValueError, so FastAPI mapped raw HTML /health responses as HTTP 400 ValueError until wrapped as descriptive RuntimeError.
+
+## [2026-11-27 01:15] - Story: EXTERNAL-GPU-ONECEL - Add Zero-Magic Copy-Paste 1-Cell Colab Python Scripts
+- Completed: Added pure-Python copy-paste launchers infra/colab/colab_catvton_flux_cell.py and infra/colab/colab_fashn_vton_cell.py + updated infra/colab/README.md and TryOnStudio.tsx instructions so pasting scripts directly into a Colab code cell works without triggering NameError from raw .ipynb JSON.
+- Architectural Notes: Uses subprocess pip/curl and importlib.invalidate_caches() rather than IPython magics (%%writefile/!/%), keeping scripts 100% AST-valid and safe to copy-paste into any Colab notebook cell; includes getpass fallback when HF_TOKEN is left blank.
+- Gotchas & Learnings: Opening a .ipynb file inside a text editor displays raw JSON (`"execution_count": null`); pasting that JSON into a Python cell fails with NameError: name 'null' is not defined.

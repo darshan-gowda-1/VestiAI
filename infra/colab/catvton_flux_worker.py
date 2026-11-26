@@ -169,7 +169,7 @@ def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, c
     kernel = np.ones((17, 17), np.uint8)
     mask = cv2.dilate(mask, kernel, iterations=1)
 
-    protected = np.isin(seg, [1, 2, 11, 13, 15])
+    protected = np.isin(seg, [1, 2, 9, 11, 13, 15, 17])
     mask[protected] = 0
     return Image.fromarray(mask).convert("RGB")
 
