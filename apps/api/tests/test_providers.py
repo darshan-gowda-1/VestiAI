@@ -244,6 +244,7 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
         assert url == "https://abc.trycloudflare.com/tryon"
         assert headers["X-Worker-Token"] == "tok_123"
         assert data["category"] == "jacket"
+        assert data["garment_description"] == "Charcoal wool blazer"
         return FakeResp()
 
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
@@ -254,6 +255,7 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
         prompt="Wear blazer",
         resolution="720p",
         category="jacket",
+        garment_description="Charcoal wool blazer",
     )
     assert res.provider_name == "remote_gpu"
     assert res.model_name == "colab:fashn-vton-1.5"

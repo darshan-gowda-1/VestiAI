@@ -179,7 +179,11 @@ export default function TryOnStudio() {
       });
 
       setStatus("processing");
-      setStatusMessage("Synthesizing tailored drape via FitDiT / IDM-VTON...");
+      setStatusMessage(
+        systemStatus?.provider === "remote_gpu"
+          ? `Synthesizing garment fit on ${systemStatus.remote_gpu_name || "External GPU"} (${systemStatus.model})...`
+          : "Synthesizing tailored drape via FitDiT / IDM-VTON..."
+      );
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
@@ -343,12 +347,24 @@ export default function TryOnStudio() {
                 External CUDA GPU Bridge (Google Colab / Kaggle / Cloud)
               </p>
               <p className="mt-1 text-muted-foreground leading-relaxed max-w-3xl">
-                Run heavy weights such as <code className="font-mono text-foreground">FASHN VTON v1.5</code> (maskless pixel-space) privately on Google Colab&apos;s free 15GB T4 GPU instead of your computer. Open{" "}
-                <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                  infra/colab/VestiAI_External_GPU_Worker.ipynb
-                </code>{" "}
-                in Google Colab (T4 GPU runtime), click <strong>Run all</strong>, and paste the printed Tunnel URL &amp; Token below.
+                Run heavy weights privately on Google Colab&apos;s GPU instead of your computer, then click <strong>Run all</strong> and paste the Tunnel URL &amp; Token below:
               </p>
+              <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+                <li>
+                  • <strong className="text-foreground">CatVTON-Flux (FLUX.1-Fill)</strong>:{" "}
+                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                    infra/colab/VestiAI_CatVTON_Flux_GPU_Worker.ipynb
+                  </code>{" "}
+                  (auto-masks garments cleanly; 4-bit on T4 15GB or BF16 on L4/A100; requires gated HF_TOKEN).
+                </li>
+                <li>
+                  • <strong className="text-foreground">FASHN VTON v1.5 (Fast Ungated)</strong>:{" "}
+                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                    infra/colab/VestiAI_External_GPU_Worker.ipynb
+                  </code>{" "}
+                  (Apache-2.0, 2 GB download, runs fast on free Colab T4).
+                </li>
+              </ul>
             </div>
             <button
               type="button"

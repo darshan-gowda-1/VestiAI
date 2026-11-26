@@ -1,0 +1,247 @@
+"""
+VestiAI External GPU Inference Worker — CatVTON-Flux (nftblackmagic/catvton-flux)
+Runs FLUX.1-Fill + CatVTON virtual try-on on external CUDA GPUs (Google Colab T4/L4/A100,
+Kaggle, RunPod, Vast.ai) with automatic human-parsing clothing masks via fashn-human-parser.
+"""
+import hmac
+import os
+import threading
+import time
+from io import BytesIO
+
+import cv2
+import numpy as np
+import torch
+import uvicorn
+from diffusers import FluxFillPipeline, FluxTransformer2DModel
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile, status
+from fashn_human_parser import FashnHumanParser
+from PIL import Image, ImageOps
+from torchvision import transforms
+
+WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
+HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
+FORCE_QUANTIZED = os.environ.get("CATVTON_FLUX_QUANTIZE", "auto").lower().strip()
+
+app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.0.0")
+_gpu_lock = threading.Lock()
+_pipe = None
+_parser = None
+_model_label = "catvton-flux-beta"
+
+
+def _get_vram_gb() -> float:
+    if not torch.cuda.is_available():
+        return 0.0
+    return round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2)
+
+
+def _use_4bit(vram_gb: float) -> bool:
+    if FORCE_QUANTIZED == "4bit":
+        return True
+    if FORCE_QUANTIZED == "bf16":
+        return False
+    return vram_gb < 22.0
+
+
+def _load_models():
+    global _pipe, _parser, _model_label
+    if _parser is None:
+        _parser = FashnHumanParser()
+
+    if _pipe is None:
+        vram_gb = _get_vram_gb()
+        quantized = _use_4bit(vram_gb)
+        dtype = torch.float16 if quantized else torch.bfloat16
+        transformer_repo = (
+            "yachty66/4-bit-quantized-catvton-flux"
+            if quantized
+            else "xiaozaa/catvton-flux-beta"
+        )
+        _model_label = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
+
+        transformer = FluxTransformer2DModel.from_pretrained(
+            transformer_repo,
+            torch_dtype=dtype,
+            token=HF_TOKEN,
+        )
+        pipe = FluxFillPipeline.from_pretrained(
+            "black-forest-labs/FLUX.1-dev",
+            transformer=transformer,
+            torch_dtype=dtype,
+            token=HF_TOKEN,
+        )
+        if not quantized:
+            pipe.transformer.to(torch.bfloat16)
+
+        if vram_gb >= 38.0:
+            pipe.to("cuda")
+        else:
+            pipe.enable_model_cpu_offload()
+        _pipe = pipe
+
+    return _pipe, _parser
+
+
+def verify_token(x_worker_token: str = Header(default="")) -> None:
+    if not WORKER_TOKEN:
+        return
+    if not hmac.compare_digest(x_worker_token.encode("utf-8"), WORKER_TOKEN.encode("utf-8")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-Worker-Token header",
+        )
+
+
+def _pad_to_canvas(img: Image.Image, target_size: tuple[int, int], fill=(255, 255, 255)):
+    """Resize preserving aspect ratio and pad to target_size; return padded img and crop box."""
+    tw, th = target_size
+    ow, oh = img.size
+    scale = min(tw / ow, th / oh)
+    nw, nh = max(1, int(round(ow * scale))), max(1, int(round(oh * scale)))
+    resized = img.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (tw, th), fill)
+    px = (tw - nw) // 2
+    py = (th - nh) // 2
+    canvas.paste(resized, (px, py))
+    return canvas, (px, py, px + nw, py + nh)
+
+
+def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, category: str) -> Image.Image:
+    """
+    Generate an automatic binary clothing mask (255 = replace, 0 = keep) from fashn-human-parser.
+    Class IDs: 1=face, 2=hair, 3=top, 4=dress, 5=skirt, 6=pants, 7=belt, 10=scarf,
+               11=glasses, 12=arms, 13=hands, 14=legs, 15=feet, 16=torso.
+    """
+    seg = parser.predict(np.array(person_canvas))
+    h, w = seg.shape
+    cat = (category or "jacket").lower().strip()
+
+    if cat == "dress":
+        target = np.isin(seg, [3, 4, 5, 6, 16])
+    elif cat in ("trousers", "skirt"):
+        target = np.isin(seg, [5, 6, 7])
+    else:
+        target = np.isin(seg, [3, 16])
+
+    mask = target.astype(np.uint8) * 255
+
+    # Expand jacket/coat masks below the waistband so blazers & trenches are not cropped at belt
+    if cat == "jacket":
+        ys, xs = np.where(mask > 0)
+        if len(ys) > 0:
+            y_bottom = int(ys.max())
+            x_min = max(0, int(xs.min()) - int(w * 0.04))
+            x_max = min(w, int(xs.max()) + int(w * 0.04))
+            y_ext = min(h, y_bottom + int(h * 0.22))
+            mask[y_bottom:y_ext, x_min:x_max] = 255
+
+    # Dilate slightly for smooth seam blending while protecting identity regions
+    kernel = np.ones((17, 17), np.uint8)
+    mask = cv2.dilate(mask, kernel, iterations=1)
+
+    protected = np.isin(seg, [1, 2, 11, 13, 15])
+    mask[protected] = 0
+    return Image.fromarray(mask).convert("RGB")
+
+
+@app.get("/health")
+def health(x_worker_token: str = Header(default="")):
+    verify_token(x_worker_token)
+    has_cuda = torch.cuda.is_available()
+    gpu_name = torch.cuda.get_device_name(0) if has_cuda else "CPU"
+    vram_gb = _get_vram_gb()
+    return {
+        "status": "healthy",
+        "service": "vestiai-gpu-worker",
+        "model": "catvton-flux-4bit" if _use_4bit(vram_gb) else "catvton-flux-beta",
+        "device": "cuda" if has_cuda else "cpu",
+        "gpu_name": gpu_name,
+        "vram_gb": vram_gb,
+    }
+
+
+@app.post("/tryon", dependencies=[Depends(verify_token)])
+def run_tryon(
+    person_image: UploadFile = File(...),
+    garment_image: UploadFile = File(...),
+    category: str = Form("jacket"),
+    resolution: str = Form("720p"),
+    garment_description: str = Form(""),
+    num_timesteps: int = Form(28),
+    guidance_scale: float = Form(30.0),
+    seed: int = Form(42),
+):
+    raw_person = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
+    raw_garment = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+
+    vram_gb = _get_vram_gb()
+    size = (768, 1024) if (resolution == "720p" and vram_gb >= 20.0) else (576, 768)
+    steps = max(18, min(num_timesteps, 50))
+
+    person_canvas, crop_box = _pad_to_canvas(raw_person, size, fill=(255, 255, 255))
+    garment_canvas, _ = _pad_to_canvas(raw_garment, size, fill=(255, 255, 255))
+
+    rgb_tf = transforms.Compose([transforms.ToTensor(), transforms.Normalize([0.5], [0.5])])
+    mask_tf = transforms.Compose([transforms.ToTensor()])
+
+    t0 = time.monotonic()
+    with _gpu_lock:
+        pipe, parser = _load_models()
+        mask_pil = _build_clothing_mask(parser, person_canvas, category)
+
+        image_tensor = rgb_tf(person_canvas)
+        garment_tensor = rgb_tf(garment_canvas)
+        mask_tensor = mask_tf(mask_pil)[:1]
+
+        inpaint_image = torch.cat([garment_tensor, image_tensor], dim=2)
+        extended_mask = torch.cat([torch.zeros_like(mask_tensor), mask_tensor], dim=2)
+
+        desc = garment_description.strip() or f"{category} garment"
+        prompt = (
+            "The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
+            f"[IMAGE1] Detailed product shot of a {desc} "
+            "[IMAGE2] The same cloth is worn naturally by the model while keeping face, hair, and background unchanged."
+        )
+
+        gen_device = "cuda" if (torch.cuda.is_available() and vram_gb >= 38.0) else "cpu"
+        generator = torch.Generator(device=gen_device).manual_seed(seed)
+
+        with torch.inference_mode():
+            result = pipe(
+                height=size[1],
+                width=size[0] * 2,
+                image=inpaint_image,
+                mask_image=extended_mask,
+                num_inference_steps=steps,
+                generator=generator,
+                max_sequence_length=512,
+                guidance_scale=guidance_scale,
+                prompt=prompt,
+            ).images[0]
+
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+
+    # Extract person side and un-pad back to original aspect ratio
+    tryon_canvas = result.crop((size[0], 0, size[0] * 2, size[1]))
+    final_img = tryon_canvas.crop(crop_box).resize(raw_person.size, Image.Resampling.LANCZOS)
+
+    if resolution == "480p":
+        final_img.thumbnail((720, 720), Image.Resampling.LANCZOS)
+    else:
+        final_img.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
+
+    buf = BytesIO()
+    final_img.save(buf, format="JPEG", quality=95, subsampling=0)
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/jpeg",
+        headers={
+            "X-Model-Name": _model_label,
+            "X-Generation-Ms": str(elapsed_ms),
+        },
+    )
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8001")))
