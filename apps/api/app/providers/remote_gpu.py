@@ -17,10 +17,23 @@ from app.providers.image_utils import normalize_to_jpeg, validate_and_format_out
 logger = logging.getLogger("vestiai.providers.remote_gpu")
 
 
+NOTEBOOK_WEBPAGE_HOSTS = frozenset(
+    {
+        "colab.research.google.com",
+        "kaggle.com",
+        "www.kaggle.com",
+        "github.com",
+        "www.github.com",
+        "huggingface.co",
+        "www.huggingface.co",
+    }
+)
+
+
 def validate_remote_gpu_url(raw_url: str) -> str:
     """
     Validate and normalize an external GPU worker base URL.
-    Blocks non-HTTP(S) schemes and cloud metadata endpoints to prevent SSRF.
+    Blocks non-HTTP(S) schemes, cloud metadata endpoints, and raw notebook webpage URLs.
     """
     cleaned = (raw_url or "").strip().rstrip("/")
     if not cleaned:
@@ -33,6 +46,11 @@ def validate_remote_gpu_url(raw_url: str) -> str:
     hostname = (parsed.hostname or "").lower()
     if hostname in ("metadata.google.internal", "metadata"):
         raise ValueError("Blocked cloud metadata hostname")
+    if hostname in NOTEBOOK_WEBPAGE_HOSTS:
+        raise ValueError(
+            f"'{hostname}' is a webpage URL, not a running GPU worker tunnel. "
+            "Upload the notebook to Colab, click Run all, and paste the https://....trycloudflare.com Tunnel URL printed by Cell 3."
+        )
 
     try:
         ip = ipaddress.ip_address(hostname)
@@ -59,10 +77,18 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
     if res.status_code == 401:
         raise RuntimeError("GPU worker rejected X-Worker-Token (401 Unauthorized)")
     if res.status_code != 200:
-        raise RuntimeError(f"GPU worker health check failed ({res.status_code})")
+        raise RuntimeError(f"GPU worker health check failed (HTTP {res.status_code})")
 
-    data = res.json()
-    if data.get("service") != "vestiai-gpu-worker":
+    try:
+        data = res.json()
+    except ValueError as exc:
+        content_type = res.headers.get("content-type", "unknown")
+        raise RuntimeError(
+            f"External GPU /health returned non-JSON ({content_type}). "
+            "Make sure you pasted the https://....trycloudflare.com Tunnel URL printed by Cell 3 and that Cell 3 is still running."
+        ) from exc
+
+    if not isinstance(data, dict) or data.get("service") != "vestiai-gpu-worker":
         raise RuntimeError("Target URL did not identify as a VestiAI GPU worker")
     return data
 

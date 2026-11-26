@@ -61,6 +61,7 @@ export default function TryOnStudio() {
   const [gpuStrictOnly, setGpuStrictOnly] = useState(true);
   const [gpuBusy, setGpuBusy] = useState(false);
   const [gpuMessage, setGpuMessage] = useState<string | null>(null);
+  const [gpuMessageIsError, setGpuMessageIsError] = useState(false);
 
   const personInputRef = useRef<HTMLInputElement>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
@@ -217,20 +218,48 @@ export default function TryOnStudio() {
 
   const handleConnectRemoteGpu = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gpuUrl.trim()) {
-      setGpuMessage("Enter the Cloudflare or HTTPS URL printed by your Colab worker.");
+    const cleanedUrl = gpuUrl.trim();
+    if (!cleanedUrl) {
+      setGpuMessageIsError(true);
+      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL printed by Colab Cell 3.");
       return;
     }
+
+    try {
+      const parsed = new URL(cleanedUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === "colab.research.google.com" ||
+        host === "kaggle.com" ||
+        host === "www.kaggle.com" ||
+        host === "github.com" ||
+        host === "huggingface.co"
+      ) {
+        setGpuMessageIsError(true);
+        setGpuMessage(
+          `You pasted a webpage URL (${host}), not the worker tunnel URL. Open the notebook in Google Colab, click Runtime -> Run all, wait for Cell 3, and paste the https://....trycloudflare.com Tunnel URL printed in Cell 3 output.`
+        );
+        return;
+      }
+    } catch {
+      setGpuMessageIsError(true);
+      setGpuMessage("Enter a valid HTTPS URL (e.g. https://words-here.trycloudflare.com).");
+      return;
+    }
+
     setGpuBusy(true);
     setGpuMessage(null);
+    setGpuMessageIsError(false);
     try {
       await api.ensureSession();
-      const updated = await api.system.connectRemoteGpu(gpuUrl.trim(), gpuToken.trim(), gpuStrictOnly);
+      const updated = await api.system.connectRemoteGpu(cleanedUrl, gpuToken.trim(), gpuStrictOnly);
       setSystemStatus(updated);
+      setGpuMessageIsError(false);
       setGpuMessage(
         `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} (${updated.model}).`
       );
     } catch (err: unknown) {
+      setGpuMessageIsError(true);
       setGpuMessage(err instanceof Error ? err.message : "Could not connect to external GPU worker.");
     } finally {
       setGpuBusy(false);
@@ -240,12 +269,15 @@ export default function TryOnStudio() {
   const handleDisconnectRemoteGpu = async () => {
     setGpuBusy(true);
     setGpuMessage(null);
+    setGpuMessageIsError(false);
     try {
       await api.ensureSession();
       const updated = await api.system.disconnectRemoteGpu();
       setSystemStatus(updated);
+      setGpuMessageIsError(false);
       setGpuMessage("Disconnected external GPU. Restored default Free Open VTON router.");
     } catch (err: unknown) {
+      setGpuMessageIsError(true);
       setGpuMessage(err instanceof Error ? err.message : "Failed to disconnect external GPU.");
     } finally {
       setGpuBusy(false);
@@ -348,7 +380,21 @@ export default function TryOnStudio() {
                 External CUDA GPU Bridge (Google Colab / Kaggle / Cloud)
               </p>
               <p className="mt-1 text-muted-foreground leading-relaxed max-w-3xl">
-                Run heavy weights privately on Google Colab&apos;s GPU instead of your computer, then click <strong>Run all</strong> and paste the Tunnel URL &amp; Token below:
+                Upload a worker notebook below to{" "}
+                <a
+                  href="https://colab.research.google.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline text-foreground hover:text-accent"
+                >
+                  Google Colab
+                </a>{" "}
+                (<strong>File → Upload notebook</strong>), set{" "}
+                <strong>Runtime → Change runtime type → GPU</strong>, click{" "}
+                <strong>Runtime → Run all</strong>, and paste the{" "}
+                <code className="font-mono text-foreground">https://….trycloudflare.com</code>{" "}
+                Tunnel URL &amp; Token printed by <strong>Cell 3</strong> (not the{" "}
+                <code className="font-mono">colab.research.google.com</code> browser URL):
               </p>
               <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
                 <li>
@@ -380,7 +426,7 @@ export default function TryOnStudio() {
           <form onSubmit={handleConnectRemoteGpu} className="grid gap-3 sm:grid-cols-12 items-end">
             <div className="sm:col-span-6">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Colab / Tunnel HTTPS URL
+                Cloudflare Tunnel URL (Printed by Colab Cell 3)
               </label>
               <input
                 type="url"
@@ -442,7 +488,11 @@ export default function TryOnStudio() {
               {systemStatus.remote_gpu_vram_gb ? ` (${systemStatus.remote_gpu_vram_gb} GB VRAM)` : ""}
             </p>
           )}
-          {gpuMessage && <p className="text-[11px] text-muted-foreground">{gpuMessage}</p>}
+          {gpuMessage && (
+            <p className={`text-[11px] leading-relaxed ${gpuMessageIsError ? "text-destructive" : "text-muted-foreground"}`}>
+              {gpuMessage}
+            </p>
+          )}
         </div>
       )}
 

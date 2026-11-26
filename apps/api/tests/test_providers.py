@@ -286,3 +286,28 @@ def test_is_remote_gpu_fallback_allowed() -> None:
         assert is_remote_gpu_fallback_allowed() is True
     finally:
         clear_runtime_remote_gpu()
+
+
+@pytest.mark.asyncio
+async def test_remote_gpu_probe_rejects_webpage_and_non_json(monkeypatch):
+    """Verify notebook webpage URLs and HTML/non-JSON responses produce clear messages."""
+    import httpx
+    from app.providers.remote_gpu import probe_remote_gpu
+
+    with pytest.raises(ValueError, match="webpage URL"):
+        validate_remote_gpu_url("https://colab.research.google.com/notebooks/antigravity_cli.ipynb")
+
+    class HtmlResp:
+        status_code = 200
+        headers = {"content-type": "text/html; charset=utf-8"}
+
+        def json(self):
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        return HtmlResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
+
+    with pytest.raises(RuntimeError, match="non-JSON"):
+        await probe_remote_gpu("https://abc-xyz.trycloudflare.com", token="tok")
