@@ -67,3 +67,11 @@
   - Added `build_garment_description()` in `prompt_service.py` so VTON diffusion encoders receive clean garment-only text instead of Decart-style meta editing prompts, plus automatic `is_checked_crop` check on non-3:4 images for `IDM-VTON` (35 steps).
   - Upgraded `image_utils.py` output encoding to `quality=95`, `subsampling=0` (`4:4:4` chroma) and added `garment_note` input across Studio UI, API schema, worker, and tests.
 - Verification: `pytest -v` 24/24 passed, ESLint 0 errors, `next build` compiled all 14 routes cleanly.
+
+## [2026-11-26 14:30] - Story: STORY-009 - External GPU Bridge (Google Colab / Cloud CUDA Worker)
+- Completed:
+  - Created `infra/colab/VestiAI_External_GPU_Worker.ipynb` and standalone `infra/colab/gpu_worker_server.py` running `fashn-AI/fashn-vton-1.5` (maskless pixel-space) over CUDA with Cloudflare Quick Tunnel (`trycloudflare.com`) and constant-time `X-Worker-Token` authentication.
+  - Implemented `RemoteGPUProvider` (`apps/api/app/providers/remote_gpu.py`) with SSRF URL validation, `/health` probing, `4:4:4` JPEG normalization, and automatic fallback to `FreeVTONProvider` inside `tryon_worker.py` if a remote tunnel drops.
+  - Added runtime connect/disconnect endpoints (`POST /api/v1/system/remote-gpu`, `DELETE /api/v1/system/remote-gpu`) in `system.py` and in-memory override state in `factory.py` + `.env` `REMOTE_GPU_URL`/`REMOTE_GPU_TOKEN` support so Colab URLs attach dynamically without restarting FastAPI.
+  - Added collapsible "Connect Colab GPU" bridge panel in `TryOnStudio.tsx` with live GPU VRAM/model badge.
+- Verification: Validated Colab notebook JSON + server AST, `pytest -v` 26/26 passed, ESLint 0 errors, and `next build` clean across 14 routes.

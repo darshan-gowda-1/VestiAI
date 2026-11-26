@@ -1,0 +1,155 @@
+"""
+VestiAI AI Provider - External GPU Worker Bridge (Google Colab / Kaggle / RunPod / Cloud GPU)
+Connects VestiAI to an external CUDA server running gpu_worker_server.py (e.g. FASHN VTON v1.5)
+exposed via Cloudflare Tunnel, ngrok, or private LAN/cloud HTTPS URL.
+"""
+import ipaddress
+import logging
+import time
+from typing import Any, Optional
+from urllib.parse import urlparse
+
+import httpx
+
+from app.providers.base import TryOnResult, VirtualTryOnProvider
+from app.providers.image_utils import normalize_to_jpeg, validate_and_format_output
+
+logger = logging.getLogger("vestiai.providers.remote_gpu")
+
+
+def validate_remote_gpu_url(raw_url: str) -> str:
+    """
+    Validate and normalize an external GPU worker base URL.
+    Blocks non-HTTP(S) schemes and cloud metadata endpoints to prevent SSRF.
+    """
+    cleaned = (raw_url or "").strip().rstrip("/")
+    if not cleaned:
+        raise ValueError("Remote GPU URL cannot be empty")
+
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Remote GPU URL must start with http:// or https://")
+
+    hostname = (parsed.hostname or "").lower()
+    if hostname in ("metadata.google.internal", "metadata"):
+        raise ValueError("Blocked cloud metadata hostname")
+
+    try:
+        ip = ipaddress.ip_address(hostname)
+        if ip.is_link_local:
+            raise ValueError("Blocked link-local metadata IP range")
+    except ValueError as exc:
+        if "Blocked" in str(exc):
+            raise
+
+    return cleaned
+
+
+async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
+    """Verify the external GPU worker responds cleanly to /health."""
+    safe_url = validate_remote_gpu_url(base_url)
+    headers = {"X-Worker-Token": token} if token else {}
+
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+        try:
+            res = await client.get(f"{safe_url}/health", headers=headers)
+        except httpx.RequestError as exc:
+            raise RuntimeError(f"Unable to reach GPU worker at {safe_url}: {exc}") from exc
+
+    if res.status_code == 401:
+        raise RuntimeError("GPU worker rejected X-Worker-Token (401 Unauthorized)")
+    if res.status_code != 200:
+        raise RuntimeError(f"GPU worker health check failed ({res.status_code})")
+
+    data = res.json()
+    if data.get("service") != "vestiai-gpu-worker":
+        raise RuntimeError("Target URL did not identify as a VestiAI GPU worker")
+    return data
+
+
+class RemoteGPUProvider(VirtualTryOnProvider):
+    """Virtual try-on provider delegating inference to a user-connected external CUDA GPU."""
+
+    def __init__(
+        self,
+        base_url: str,
+        token: str = "",
+        model_label: str = "fashn-vton-1.5",
+        timeout_seconds: float = 150.0,
+    ):
+        self.base_url = validate_remote_gpu_url(base_url)
+        self.token = (token or "").strip()
+        self.model_label = model_label
+        self.timeout_seconds = timeout_seconds
+
+    async def generate_tryon(
+        self,
+        person_image: bytes,
+        garment_image: bytes,
+        prompt: str,
+        resolution: str = "720p",
+        category: str = "jacket",
+        garment_description: Optional[str] = None,
+    ) -> TryOnResult:
+        if resolution not in ("480p", "720p"):
+            raise ValueError(f"Unsupported resolution: {resolution}. Use 480p or 720p.")
+
+        person_jpeg = normalize_to_jpeg(person_image, max_dim=1536)
+        garment_jpeg = normalize_to_jpeg(garment_image, max_dim=1536)
+
+        headers = {"X-Worker-Token": self.token} if self.token else {}
+        files = {
+            "person_image": ("person.jpg", person_jpeg, "image/jpeg"),
+            "garment_image": ("garment.jpg", garment_jpeg, "image/jpeg"),
+        }
+        form_data = {
+            "category": category,
+            "resolution": resolution,
+            "garment_photo_type": "flat-lay",
+            "num_timesteps": "32" if resolution == "720p" else "24",
+        }
+
+        start_time = time.monotonic()
+        async with httpx.AsyncClient(timeout=self.timeout_seconds, follow_redirects=False) as client:
+            logger.info(
+                "Sending try-on job to external GPU worker %s (category=%s, resolution=%s)",
+                self.base_url,
+                category,
+                resolution,
+            )
+            response = await client.post(
+                f"{self.base_url}/tryon",
+                headers=headers,
+                files=files,
+                data=form_data,
+            )
+
+        elapsed_ms = int((time.monotonic() - start_time) * 1000)
+
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"External GPU worker error ({response.status_code}): {response.text[:220]}"
+            )
+
+        image_data = validate_and_format_output(
+            response.content,
+            provider_label="External GPU Worker",
+            resolution=resolution,
+        )
+        remote_model = response.headers.get("X-Model-Name") or self.model_label
+
+        return TryOnResult(
+            image_data=image_data,
+            provider_name=self.get_provider_name(),
+            model_name=f"colab:{remote_model}" if "trycloudflare" in self.base_url else f"gpu:{remote_model}",
+            resolution=resolution,
+            generation_time_ms=elapsed_ms,
+            cost_usd=0.0,
+            provider_request_id=self.base_url,
+        )
+
+    def get_provider_name(self) -> str:
+        return "remote_gpu"
+
+    def get_cost_per_generation(self, resolution: str) -> float:
+        return 0.0

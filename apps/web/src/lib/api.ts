@@ -63,6 +63,10 @@ export interface SystemStatus {
   storage_mode: string;
   database_mode: string;
   model: string;
+  remote_gpu_configured?: boolean;
+  remote_gpu_host?: string | null;
+  remote_gpu_name?: string | null;
+  remote_gpu_vram_gb?: number | null;
 }
 
 export interface UploadedImageItem {
@@ -158,6 +162,15 @@ class ApiClient {
 
   system = {
     status: () => this.request<SystemStatus>("/system/status"),
+    connectRemoteGpu: (url: string, token = "") =>
+      this.request<SystemStatus>("/system/remote-gpu", {
+        method: "POST",
+        body: JSON.stringify({ url, token }),
+      }),
+    disconnectRemoteGpu: () =>
+      this.request<SystemStatus>("/system/remote-gpu", {
+        method: "DELETE",
+      }),
   };
 
   auth = {

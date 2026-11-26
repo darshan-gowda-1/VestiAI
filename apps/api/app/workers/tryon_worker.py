@@ -15,6 +15,8 @@ from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
 from app.providers.factory import create_active_provider
+from app.providers.free_vton import FreeVTONProvider
+from app.providers.remote_gpu import RemoteGPUProvider
 from app.services.prompt_service import build_garment_description, build_prompt
 from app.storage.r2 import storage
 from app.workers.celery_app import celery_app
@@ -90,18 +92,35 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                 garment_note=garment_note,
             )
 
-            # 4. Select AI provider (defaults to category-specialized free Open VTON)
+            # 4. Select AI provider (Connected External GPU -> Gemini -> Free Open VTON)
             provider = create_active_provider()
 
-            # 5. Execute AI generation
-            res = await provider.generate_tryon(
-                person_image=person_img_bytes,
-                garment_image=garment_img_bytes,
-                prompt=prompt,
-                resolution=job.resolution,
-                category=job.category,
-                garment_description=garment_desc,
-            )
+            # 5. Execute AI generation (fallback gracefully if temporary Colab tunnel disconnected)
+            try:
+                res = await provider.generate_tryon(
+                    person_image=person_img_bytes,
+                    garment_image=garment_img_bytes,
+                    prompt=prompt,
+                    resolution=job.resolution,
+                    category=job.category,
+                    garment_description=garment_desc,
+                )
+            except Exception as remote_exc:
+                if isinstance(provider, RemoteGPUProvider) and settings.REMOTE_GPU_FALLBACK_ENABLED:
+                    logger.warning(
+                        "External GPU unreachable (%s); falling back to FreeVTONProvider",
+                        remote_exc,
+                    )
+                    res = await FreeVTONProvider().generate_tryon(
+                        person_image=person_img_bytes,
+                        garment_image=garment_img_bytes,
+                        prompt=prompt,
+                        resolution=job.resolution,
+                        category=job.category,
+                        garment_description=garment_desc,
+                    )
+                else:
+                    raise
 
             # 6. Store generated image
             result_storage_key = f"vestiai/tryons/{job.user_id}/{job.id}/result.jpg"

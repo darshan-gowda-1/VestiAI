@@ -25,7 +25,7 @@ def enable_mock_for_tests(monkeypatch):
     monkeypatch.setattr(settings, "DECART_API_KEY", "")
 
 
-def test_full_tryon_pipeline_and_ownership():
+def test_full_tryon_pipeline_and_ownership(monkeypatch):
     with TestClient(app) as client:
         # 1. System status & seeded catalogue
         status_res = client.get("/api/v1/system/status")
@@ -109,7 +109,25 @@ def test_full_tryon_pipeline_and_ownership():
         forbidden_get = client.get(f"/api/v1/tryons/{job_id}", headers=headers_b)
         assert forbidden_get.status_code == 404
 
-        # 7. Clean up job
+        # 7. Test runtime External GPU (Colab) connect & disconnect endpoints cleanly
+        async def mock_probe(url, token=""):
+            return {"status": "healthy", "service": "vestiai-gpu-worker", "model": "fashn-vton-1.5", "gpu_name": "Tesla T4", "vram_gb": 15.0}
+
+        monkeypatch.setattr("app.api.v1.endpoints.system.probe_remote_gpu", mock_probe)
+        conn_res = client.post(
+            "/api/v1/system/remote-gpu",
+            headers=headers_a,
+            json={"url": "https://test-gpu.trycloudflare.com", "token": "tok"},
+        )
+        assert conn_res.status_code == 200
+        assert conn_res.json()["remote_gpu_configured"] is True
+        assert conn_res.json()["remote_gpu_name"] == "Tesla T4"
+
+        disc_res = client.delete("/api/v1/system/remote-gpu", headers=headers_a)
+        assert disc_res.status_code == 200
+        assert disc_res.json()["remote_gpu_configured"] is False
+
+        # 8. Clean up job
         del_res = client.delete(f"/api/v1/tryons/{job_id}", headers=headers_a)
         assert del_res.status_code == 204
 

@@ -9,7 +9,12 @@ from PIL import Image
 from app.core.config import settings
 from app.providers.base import TryOnResult
 from app.providers.decart import DECART_PRICING, DecartProvider
-from app.providers.factory import create_active_provider, get_active_provider_metadata
+from app.providers.factory import (
+    clear_runtime_remote_gpu,
+    create_active_provider,
+    get_active_provider_metadata,
+    set_runtime_remote_gpu,
+)
 from app.providers.free_vton import (
     SPACE_REGISTRY,
     FreeVTONProvider,
@@ -18,6 +23,7 @@ from app.providers.free_vton import (
 )
 from app.providers.gemini import GeminiProvider
 from app.providers.mock import MockProvider
+from app.providers.remote_gpu import RemoteGPUProvider, validate_remote_gpu_url
 
 
 def _make_sample_jpeg(color=(160, 120, 100), size=(256, 320)) -> bytes:
@@ -180,8 +186,10 @@ async def test_gemini_provider_extracts_inline_image(monkeypatch):
 
 def test_provider_factory_defaults_to_free_vton_without_keys(monkeypatch):
     """Verify zero-config defaults run FreeVTONProvider for free rather than requiring Decart."""
+    clear_runtime_remote_gpu()
     monkeypatch.setattr(settings, "ALLOW_MOCK_PROVIDER", False)
     monkeypatch.setattr(settings, "AI_PROVIDER", "auto")
+    monkeypatch.setattr(settings, "REMOTE_GPU_URL", "")
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(settings, "DECART_API_KEY", "")
 
@@ -190,9 +198,63 @@ def test_provider_factory_defaults_to_free_vton_without_keys(monkeypatch):
     assert is_free is True
     assert isinstance(create_active_provider(), FreeVTONProvider)
 
+    # With connected External GPU (e.g. Google Colab T4), RemoteGPUProvider takes priority
+    set_runtime_remote_gpu("https://demo-colab.trycloudflare.com", "secret", "Tesla T4", "fashn-vton-1.5", 15.0)
+    try:
+        name, model, is_free = get_active_provider_metadata()
+        assert name == "remote_gpu"
+        assert model == "fashn-vton-1.5"
+        assert is_free is True
+        assert isinstance(create_active_provider(), RemoteGPUProvider)
+    finally:
+        clear_runtime_remote_gpu()
+
     # With optional GEMINI_API_KEY in auto mode, Gemini is selected (still free tier)
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "test_key")
     name, _, is_free = get_active_provider_metadata()
     assert name == "gemini"
     assert is_free is True
     assert isinstance(create_active_provider(), GeminiProvider)
+
+
+def test_remote_gpu_url_validation_blocks_metadata():
+    """Verify SSRF validation blocks cloud metadata URLs while permitting Colab Cloudflare tunnels."""
+    assert validate_remote_gpu_url("https://abc-xyz.trycloudflare.com/") == "https://abc-xyz.trycloudflare.com"
+    with pytest.raises(ValueError, match="Blocked"):
+        validate_remote_gpu_url("http://169.254.169.254/latest/meta-data")
+    with pytest.raises(ValueError, match="must start with http"):
+        validate_remote_gpu_url("file:///etc/passwd")
+
+
+@pytest.mark.asyncio
+async def test_remote_gpu_provider_posts_tryon(monkeypatch):
+    """Verify RemoteGPUProvider sends multipart images + X-Worker-Token cleanly."""
+    import httpx
+
+    provider = RemoteGPUProvider("https://abc.trycloudflare.com", token="tok_123")
+    sample_out = _make_sample_jpeg((60, 80, 100), size=(768, 1024))
+
+    class FakeResp:
+        status_code = 200
+        content = sample_out
+        headers = {"X-Model-Name": "fashn-vton-1.5"}
+        text = ""
+
+    async def mock_post(self, url, headers=None, files=None, data=None, **kwargs):
+        assert url == "https://abc.trycloudflare.com/tryon"
+        assert headers["X-Worker-Token"] == "tok_123"
+        assert data["category"] == "jacket"
+        return FakeResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    res = await provider.generate_tryon(
+        person_image=_make_sample_jpeg(),
+        garment_image=_make_sample_jpeg(),
+        prompt="Wear blazer",
+        resolution="720p",
+        category="jacket",
+    )
+    assert res.provider_name == "remote_gpu"
+    assert res.model_name == "colab:fashn-vton-1.5"
+    assert res.cost_usd == 0.0

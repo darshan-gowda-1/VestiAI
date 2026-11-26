@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Check,
+  Cpu,
   Download,
   RefreshCw,
   Upload,
@@ -53,6 +54,12 @@ export default function TryOnStudio() {
   const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"slider" | "side" | "result">("slider");
+
+  const [gpuDrawerOpen, setGpuDrawerOpen] = useState(false);
+  const [gpuUrl, setGpuUrl] = useState("");
+  const [gpuToken, setGpuToken] = useState("");
+  const [gpuBusy, setGpuBusy] = useState(false);
+  const [gpuMessage, setGpuMessage] = useState<string | null>(null);
 
   const personInputRef = useRef<HTMLInputElement>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
@@ -203,6 +210,43 @@ export default function TryOnStudio() {
     setError(null);
   };
 
+  const handleConnectRemoteGpu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gpuUrl.trim()) {
+      setGpuMessage("Enter the Cloudflare or HTTPS URL printed by your Colab worker.");
+      return;
+    }
+    setGpuBusy(true);
+    setGpuMessage(null);
+    try {
+      await api.ensureSession();
+      const updated = await api.system.connectRemoteGpu(gpuUrl.trim(), gpuToken.trim());
+      setSystemStatus(updated);
+      setGpuMessage(
+        `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} (${updated.model}).`
+      );
+    } catch (err: unknown) {
+      setGpuMessage(err instanceof Error ? err.message : "Could not connect to external GPU worker.");
+    } finally {
+      setGpuBusy(false);
+    }
+  };
+
+  const handleDisconnectRemoteGpu = async () => {
+    setGpuBusy(true);
+    setGpuMessage(null);
+    try {
+      await api.ensureSession();
+      const updated = await api.system.disconnectRemoteGpu();
+      setSystemStatus(updated);
+      setGpuMessage("Disconnected external GPU. Restored default Free Open VTON router.");
+    } catch (err: unknown) {
+      setGpuMessage(err instanceof Error ? err.message : "Failed to disconnect external GPU.");
+    } finally {
+      setGpuBusy(false);
+    }
+  };
+
   const readyToGenerate =
     Boolean(personFile) &&
     Boolean(garmentFile || selectedProduct) &&
@@ -253,6 +297,8 @@ export default function TryOnStudio() {
                 ? "Checking AI Engine..."
                 : systemStatus.provider === "mock"
                 ? "Local Mock Mode Active"
+                : systemStatus.provider === "remote_gpu"
+                ? `External GPU · ${systemStatus.remote_gpu_name || "CUDA"} (${systemStatus.model})`
                 : systemStatus.provider === "gemini"
                 ? "Gemini Studio · Free Tier"
                 : systemStatus.provider === "decart"
@@ -262,14 +308,115 @@ export default function TryOnStudio() {
           </div>
         </div>
 
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
-        >
-          <span>View Archive</span>
-          <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
-        </Link>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setGpuDrawerOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
+              systemStatus?.remote_gpu_configured
+                ? "border-emerald-700/50 bg-emerald-500/10 text-foreground"
+                : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"
+            }`}
+          >
+            <Cpu className="h-3 w-3" strokeWidth={1.5} />
+            <span>
+              {systemStatus?.remote_gpu_configured ? "External GPU Live" : "Connect Colab GPU"}
+            </span>
+          </button>
+
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
+          >
+            <span>View Archive</span>
+            <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </Link>
+        </div>
       </div>
+
+      {/* Collapsible Google Colab / Cloud GPU Bridge Drawer */}
+      {gpuDrawerOpen && (
+        <div className="border border-border bg-surface/60 p-5 text-xs space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-3">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                External CUDA GPU Bridge (Google Colab / Kaggle / Cloud)
+              </p>
+              <p className="mt-1 text-muted-foreground leading-relaxed max-w-3xl">
+                Run heavy weights such as <code className="font-mono text-foreground">FASHN VTON v1.5</code> (maskless pixel-space) privately on Google Colab&apos;s free 15GB T4 GPU instead of your computer. Open{" "}
+                <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                  infra/colab/VestiAI_External_GPU_Worker.ipynb
+                </code>{" "}
+                in Google Colab (T4 GPU runtime), click <strong>Run all</strong>, and paste the printed Tunnel URL &amp; Token below.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGpuDrawerOpen(false)}
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="Close External GPU panel"
+            >
+              <X className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <form onSubmit={handleConnectRemoteGpu} className="grid gap-3 sm:grid-cols-12 items-end">
+            <div className="sm:col-span-6">
+              <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                Colab / Tunnel HTTPS URL
+              </label>
+              <input
+                type="url"
+                value={gpuUrl}
+                onChange={(e) => setGpuUrl(e.target.value)}
+                placeholder="https://example-words.trycloudflare.com"
+                className="mt-1 w-full border border-border bg-card px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                Worker Token
+              </label>
+              <input
+                type="password"
+                value={gpuToken}
+                onChange={(e) => setGpuToken(e.target.value)}
+                placeholder="Token from Colab output"
+                className="mt-1 w-full border border-border bg-card px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-3 flex gap-2">
+              <button
+                type="submit"
+                disabled={gpuBusy}
+                className="flex-1 border border-primary bg-primary px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent disabled:opacity-50"
+              >
+                {gpuBusy ? "Checking..." : "Connect GPU"}
+              </button>
+              {systemStatus?.remote_gpu_configured && (
+                <button
+                  type="button"
+                  disabled={gpuBusy}
+                  onClick={handleDisconnectRemoteGpu}
+                  className="border border-border bg-card px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground hover:border-destructive hover:text-destructive"
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+          </form>
+
+          {systemStatus?.remote_gpu_configured && (
+            <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+              Active External Worker: {systemStatus.remote_gpu_host} · {systemStatus.remote_gpu_name}
+              {systemStatus.remote_gpu_vram_gb ? ` (${systemStatus.remote_gpu_vram_gb} GB VRAM)` : ""}
+            </p>
+          )}
+          {gpuMessage && <p className="text-[11px] text-muted-foreground">{gpuMessage}</p>}
+        </div>
+      )}
 
       {error && (
         <div className="flex items-start justify-between gap-4 border border-destructive/50 bg-destructive/5 px-5 py-4 text-xs text-destructive">

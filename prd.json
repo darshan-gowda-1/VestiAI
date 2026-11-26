@@ -105,6 +105,19 @@
         "All pytest tests, ESLint, Next.js build, and live blazer visual verification pass"
       ],
       "passes": true
+    },
+    {
+      "id": "STORY-009",
+      "title": "Add External GPU bridge for Google Colab, Kaggle, and Cloud GPUs",
+      "description": "Allow running heavy fashion models (FASHN VTON v1.5) on free external GPUs like Google Colab T4 via Cloudflare Tunnel and connecting dynamically from the VestiAI Studio.",
+      "acceptanceCriteria": [
+        "Ready-to-run Colab notebook (VestiAI_External_GPU_Worker.ipynb) and standalone server script exist in infra/colab/",
+        "RemoteGPUProvider sends authenticated try-on requests with clean fallback",
+        "Runtime connect/disconnect API endpoints validate URL safely and probe worker /health",
+        "TryOnStudio provides clean External GPU (Colab) connection panel with live GPU status",
+        "All pytest tests, ESLint, and Next.js build pass cleanly"
+      ],
+      "passes": true
     }
   ]
 }

@@ -76,8 +76,9 @@ PostgreSQL    Cloudflare R2             Redis + Celery
 - Retry logic for transient failures
 - Timeout handling
 
-### AI Providers (Open VTON Default + Optional Gemini / Decart)
-- `FreeVTONProvider` (Default, \$0.00): Async Gradio REST + SSE cascade over Hugging Face Spaces (`yisol/IDM-VTON`, `Nymbo/Virtual-Try-On`, `levihsu/OOTDiffusion`, `fashn-ai/fashn-vton-1.5`)
+### AI Providers (Open VTON Default + External Colab GPU + Optional Gemini / Decart)
+- `FreeVTONProvider` (Default, \$0.00): Async Gradio cascade (`BoyuanJiang/FitDiT`, `yisol/IDM-VTON`, `franciszzj/Leffa`, `levihsu/OOTDiffusion`, `fashn-ai/fashn-vton-1.5`)
+- `RemoteGPUProvider` (External Colab / Kaggle / Cloud GPU): Delegates heavy inference (`FASHN VTON v1.5` in CUDA FP16/BF16) via `X-Worker-Token`-authenticated HTTPS tunnel (`infra/colab/VestiAI_External_GPU_Worker.ipynb`)
 - `GeminiProvider` (Optional): Multimodal editing via Google AI Studio (`GEMINI_API_KEY`)
 - `DecartProvider` (Optional): Multipart POST to `api.decart.ai/v1/generate/lucy-image-2`
 - Any optional API keys kept strictly server-side

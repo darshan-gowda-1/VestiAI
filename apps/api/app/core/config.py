@@ -30,11 +30,16 @@ class Settings(BaseSettings):
     CELERY_ENABLED: bool = False
 
     # AI Virtual Try-On Providers
-    # "auto" -> uses optional free Gemini key if present, else zero-key FreeVTONProvider
+    # "auto" -> uses connected External GPU (Colab) if active, else Gemini key, else zero-key FreeVTONProvider
     AI_PROVIDER: str = "auto"
     HF_TOKEN: str = ""
     GEMINI_API_KEY: str = ""
     GEMINI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
+
+    # External GPU Worker (Google Colab / Kaggle / RunPod / Local CUDA)
+    REMOTE_GPU_URL: str = ""
+    REMOTE_GPU_TOKEN: str = ""
+    REMOTE_GPU_FALLBACK_ENABLED: bool = True
 
     # Optional Decart Lucy Image 2 / Live Mirror WebRTC
     DECART_API_KEY: str = ""
@@ -95,6 +100,10 @@ class Settings(BaseSettings):
     @property
     def hf_token_configured(self) -> bool:
         return bool(self.HF_TOKEN and self.HF_TOKEN != "replace_me")
+
+    @property
+    def remote_gpu_configured(self) -> bool:
+        return bool(self.REMOTE_GPU_URL and self.REMOTE_GPU_URL != "replace_me")
 
     model_config = SettingsConfigDict(
         env_file=[str(ROOT_DIR / ".env"), str(API_DIR / ".env")],

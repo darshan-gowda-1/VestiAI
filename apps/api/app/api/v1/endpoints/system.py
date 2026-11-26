@@ -1,8 +1,10 @@
 """
-VestiAI API v1 - Admin, System Status & Local Storage Endpoints
+VestiAI API v1 - Admin, System Status, External GPU Connection & Local Storage Endpoints
 """
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,16 +14,26 @@ from app.core.database import get_db
 from app.models.product import Product
 from app.models.tryon import TryOnJob, UsageRecord
 from app.models.user import User
-from app.providers.factory import get_active_provider_metadata
+from app.providers.factory import (
+    clear_runtime_remote_gpu,
+    get_active_provider_metadata,
+    get_remote_gpu_status_info,
+    set_runtime_remote_gpu,
+)
+from app.providers.remote_gpu import probe_remote_gpu
 from app.storage.r2 import storage
 
 router = APIRouter(tags=["system"])
 
 
-@router.get("/system/status")
-async def system_status():
-    """Return non-sensitive AI provider and infrastructure status."""
+class RemoteGPUConnectRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=300)
+    token: Optional[str] = Field("", max_length=200)
+
+
+def _build_system_status_payload() -> dict:
     provider_name, model_name, is_free_tier = get_active_provider_metadata()
+    remote_info = get_remote_gpu_status_info()
     return {
         "provider": provider_name,
         "provider_ready": True,
@@ -33,7 +45,46 @@ async def system_status():
         "storage_mode": "r2" if storage.is_r2_configured else "local",
         "database_mode": "sqlite" if settings.is_sqlite else "postgresql",
         "model": model_name,
+        **remote_info,
     }
+
+
+@router.get("/system/status")
+async def system_status():
+    """Return non-sensitive AI provider, External GPU, and infrastructure status."""
+    return _build_system_status_payload()
+
+
+@router.post("/system/remote-gpu")
+async def connect_remote_gpu(
+    payload: RemoteGPUConnectRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Validate, health-check, and activate an external Colab/Kaggle/Cloud GPU worker."""
+    try:
+        health_info = await probe_remote_gpu(payload.url, payload.token or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    set_runtime_remote_gpu(
+        url=payload.url,
+        token=payload.token or "",
+        gpu_name=str(health_info.get("gpu_name") or "CUDA GPU"),
+        model_name=str(health_info.get("model") or "fashn-vton-1.5"),
+        vram_gb=float(health_info.get("vram_gb") or 0.0),
+    )
+    return _build_system_status_payload()
+
+
+@router.delete("/system/remote-gpu")
+async def disconnect_remote_gpu(
+    current_user: User = Depends(get_current_user),
+):
+    """Disconnect the runtime external GPU worker and restore default routing."""
+    clear_runtime_remote_gpu()
+    return _build_system_status_payload()
 
 
 @router.get("/storage/{storage_key:path}")

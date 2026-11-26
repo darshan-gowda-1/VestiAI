@@ -1,16 +1,14 @@
 # VestiAI Project State
 
 ## Current Focus
-Phase 1–8 Completed — Quality-Upgraded Category-Specialized Free VTON Studio (`STORY-001` through `STORY-008` passing)
+Phase 1–9 Completed — Full Free Open VTON + Google Colab External GPU Bridge Ready (`STORY-001` through `STORY-009` passing)
 
 ## Phase History
-- **Phase 1–7**: Monorepo, luxury editorial UI, portable SQLite/PostgreSQL ORM, EXIF-stripped local/R2 storage, guest + JWT auth, Free Webcam Capture Mirror, and Lookbook Archive.
-- **Phase 8 (VTON Quality Upgrade — STORY-008)**:
-  - **Outerwear / Jackets / Blazers / Trenches**: `BoyuanJiang/FitDiT` with `offset_bottom=195` so coats & blazers drape naturally past the belt line without waist clipping.
-  - **Shirts & Knitwear**: `yisol/IDM-VTON` (35 steps) with clean garment-only descriptions and automatic aspect-ratio crop protection.
-  - **Dresses & Bottoms**: `BoyuanJiang/FitDiT` (`Dresses` / `Lower-body`) -> `franciszzj/Leffa` -> `OOTDiffusion-DC` -> `FASHN-VTON-1.5`.
-  - **Chroma & Detail**: Crisp `4:4:4` (`subsampling=0`, `quality=95`) JPEG formatting + optional `garment_note` styling field in Studio.
+- **Phase 1–8**: Monorepo, luxury editorial UI, portable SQLite/PostgreSQL ORM, EXIF-stripped local/R2 storage, guest + JWT auth, Free Webcam Capture Mirror, Lookbook Archive, and Category-Specialized Free Open VTON (`FitDiT` + `IDM-VTON` + `Leffa` + `OOTDiffusion`).
+- **Phase 9 (External GPU Bridge — STORY-009)**:
+  - Ready-to-run Google Colab notebook (`infra/colab/VestiAI_External_GPU_Worker.ipynb`) and standalone CUDA FastAPI server (`infra/colab/gpu_worker_server.py`) hosting **FASHN VTON v1.5** (maskless pixel-space) via free Cloudflare Quick Tunnel.
+  - Runtime `POST/DELETE /api/v1/system/remote-gpu` endpoints + Studio **Connect Colab GPU** drawer for instant zero-restart GPU offloading with graceful fallback.
 
 ## Active Configuration
-- **Default AI Provider**: `free_vton` (`fitdit / idm-vton`, `$0.00`, zero keys required).
-- **Optional Keys**: `HF_TOKEN` (dedicated ZeroGPU quota), `GEMINI_API_KEY` (Google AI Studio), or `DECART_API_KEY` (live WebRTC Mirror).
+- **Default AI Provider**: `free_vton` (`fitdit / idm-vton`), or `remote_gpu` (`colab:fashn-vton-1.5`) immediately whenever a Colab/Cloud GPU worker is connected.
+- **Optional Keys**: `HF_TOKEN`, `GEMINI_API_KEY`, `REMOTE_GPU_URL` / `REMOTE_GPU_TOKEN`, or `DECART_API_KEY`.
