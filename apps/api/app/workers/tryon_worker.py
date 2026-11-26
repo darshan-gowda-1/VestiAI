@@ -14,7 +14,7 @@ from app.core.database import async_session_factory
 from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
-from app.providers.factory import create_active_provider
+from app.providers.factory import create_active_provider, is_remote_gpu_fallback_allowed
 from app.providers.free_vton import FreeVTONProvider
 from app.providers.remote_gpu import RemoteGPUProvider
 from app.services.prompt_service import build_garment_description, build_prompt
@@ -106,7 +106,7 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                     garment_description=garment_desc,
                 )
             except Exception as remote_exc:
-                if isinstance(provider, RemoteGPUProvider) and settings.REMOTE_GPU_FALLBACK_ENABLED:
+                if isinstance(provider, RemoteGPUProvider) and is_remote_gpu_fallback_allowed():
                     logger.warning(
                         "External GPU unreachable (%s); falling back to FreeVTONProvider",
                         remote_exc,

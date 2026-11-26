@@ -24,6 +24,7 @@ class RuntimeRemoteGPU:
     gpu_name: str = ""
     model_name: str = "fashn-vton-1.5"
     vram_gb: float = 0.0
+    strict_only: bool = False
 
 
 _runtime_lock = threading.Lock()
@@ -36,6 +37,7 @@ def set_runtime_remote_gpu(
     gpu_name: str = "External CUDA GPU",
     model_name: str = "fashn-vton-1.5",
     vram_gb: float = 0.0,
+    strict_only: bool = False,
 ) -> RuntimeRemoteGPU:
     """Validate and activate an external GPU worker at runtime without restarting FastAPI."""
     safe_url = validate_remote_gpu_url(url)
@@ -45,6 +47,7 @@ def set_runtime_remote_gpu(
         _runtime_gpu.gpu_name = gpu_name
         _runtime_gpu.model_name = model_name
         _runtime_gpu.vram_gb = vram_gb
+        _runtime_gpu.strict_only = strict_only
         return RuntimeRemoteGPU(**_runtime_gpu.__dict__)
 
 
@@ -56,6 +59,7 @@ def clear_runtime_remote_gpu() -> None:
         _runtime_gpu.gpu_name = ""
         _runtime_gpu.model_name = "fashn-vton-1.5"
         _runtime_gpu.vram_gb = 0.0
+        _runtime_gpu.strict_only = False
 
 
 def get_effective_remote_gpu() -> Optional[RuntimeRemoteGPU]:
@@ -70,8 +74,17 @@ def get_effective_remote_gpu() -> Optional[RuntimeRemoteGPU]:
             token=settings.REMOTE_GPU_TOKEN,
             gpu_name="Configured Cloud GPU",
             model_name="fashn-vton-1.5",
+            strict_only=(settings.AI_PROVIDER.lower().strip() == "remote_gpu") or (not settings.REMOTE_GPU_FALLBACK_ENABLED),
         )
     return None
+
+
+def is_remote_gpu_fallback_allowed() -> bool:
+    """Return whether worker may fall back to FreeVTONProvider if External GPU fails."""
+    cfg = get_effective_remote_gpu()
+    if cfg and cfg.strict_only:
+        return False
+    return settings.REMOTE_GPU_FALLBACK_ENABLED and settings.AI_PROVIDER.lower().strip() != "remote_gpu"
 
 
 def get_remote_gpu_status_info() -> dict:
@@ -83,6 +96,7 @@ def get_remote_gpu_status_info() -> dict:
             "remote_gpu_host": None,
             "remote_gpu_name": None,
             "remote_gpu_vram_gb": None,
+            "remote_gpu_strict": False,
         }
     parsed = urlparse(cfg.url)
     return {
@@ -90,6 +104,7 @@ def get_remote_gpu_status_info() -> dict:
         "remote_gpu_host": parsed.netloc,
         "remote_gpu_name": cfg.gpu_name,
         "remote_gpu_vram_gb": cfg.vram_gb or None,
+        "remote_gpu_strict": cfg.strict_only,
     }
 
 

@@ -117,11 +117,12 @@ def test_full_tryon_pipeline_and_ownership(monkeypatch):
         conn_res = client.post(
             "/api/v1/system/remote-gpu",
             headers=headers_a,
-            json={"url": "https://test-gpu.trycloudflare.com", "token": "tok"},
+            json={"url": "https://test-gpu.trycloudflare.com", "token": "tok", "strict_only": True},
         )
         assert conn_res.status_code == 200
         assert conn_res.json()["remote_gpu_configured"] is True
         assert conn_res.json()["remote_gpu_name"] == "Tesla T4"
+        assert conn_res.json()["remote_gpu_strict"] is True
 
         disc_res = client.delete("/api/v1/system/remote-gpu", headers=headers_a)
         assert disc_res.status_code == 200

@@ -13,6 +13,7 @@ from app.providers.factory import (
     clear_runtime_remote_gpu,
     create_active_provider,
     get_active_provider_metadata,
+    is_remote_gpu_fallback_allowed,
     set_runtime_remote_gpu,
 )
 from app.providers.free_vton import (
@@ -260,3 +261,28 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
     assert res.provider_name == "remote_gpu"
     assert res.model_name == "colab:fashn-vton-1.5"
     assert res.cost_usd == 0.0
+
+
+def test_is_remote_gpu_fallback_allowed() -> None:
+    try:
+        set_runtime_remote_gpu(
+            "https://demo-colab.trycloudflare.com",
+            "secret",
+            "Tesla T4",
+            "catvton-flux",
+            15.0,
+            strict_only=True,
+        )
+        assert is_remote_gpu_fallback_allowed() is False
+
+        set_runtime_remote_gpu(
+            "https://demo-colab.trycloudflare.com",
+            "secret",
+            "Tesla T4",
+            "catvton-flux",
+            15.0,
+            strict_only=False,
+        )
+        assert is_remote_gpu_fallback_allowed() is True
+    finally:
+        clear_runtime_remote_gpu()

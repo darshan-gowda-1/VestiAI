@@ -2,7 +2,10 @@
 VestiAI External GPU Inference Worker — CatVTON-Flux (nftblackmagic/catvton-flux)
 Runs FLUX.1-Fill + CatVTON virtual try-on on external CUDA GPUs (Google Colab T4/L4/A100,
 Kaggle, RunPod, Vast.ai) with automatic human-parsing clothing masks via fashn-human-parser.
+Memory-optimized for 15 GB Colab T4 (4-bit T5 + 4-bit CatVTON-Flux + CPU offload + VAE tiling)
+and full bfloat16 precision on >= 22 GB L4 / A100 / RTX 4090 GPUs.
 """
+import gc
 import hmac
 import os
 import threading
@@ -18,12 +21,14 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Respons
 from fashn_human_parser import FashnHumanParser
 from PIL import Image, ImageOps
 from torchvision import transforms
+from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
+from transformers import T5EncoderModel
 
 WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
 HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
 FORCE_QUANTIZED = os.environ.get("CATVTON_FLUX_QUANTIZE", "auto").lower().strip()
 
-app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.0.0")
+app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.1.0")
 _gpu_lock = threading.Lock()
 _pipe = None
 _parser = None
@@ -65,19 +70,44 @@ def _load_models():
             torch_dtype=dtype,
             token=HF_TOKEN,
         )
-        pipe = FluxFillPipeline.from_pretrained(
-            "black-forest-labs/FLUX.1-dev",
-            transformer=transformer,
-            torch_dtype=dtype,
-            token=HF_TOKEN,
-        )
-        if not quantized:
-            pipe.transformer.to(torch.bfloat16)
 
-        if vram_gb >= 38.0:
-            pipe.to("cuda")
-        else:
+        if quantized:
+            # Quantize T5-XXL (~9.5GB -> ~3GB) so free Colab T4 (12.7GB system RAM / 15GB VRAM) never OOMs
+            t5_bnb = TransformersBitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=torch.float16,
+            )
+            text_encoder_2 = T5EncoderModel.from_pretrained(
+                "black-forest-labs/FLUX.1-dev",
+                subfolder="text_encoder_2",
+                quantization_config=t5_bnb,
+                torch_dtype=torch.float16,
+                token=HF_TOKEN,
+            )
+            pipe = FluxFillPipeline.from_pretrained(
+                "black-forest-labs/FLUX.1-dev",
+                transformer=transformer,
+                text_encoder_2=text_encoder_2,
+                torch_dtype=torch.float16,
+                token=HF_TOKEN,
+            )
             pipe.enable_model_cpu_offload()
+        else:
+            pipe = FluxFillPipeline.from_pretrained(
+                "black-forest-labs/FLUX.1-dev",
+                transformer=transformer,
+                torch_dtype=torch.bfloat16,
+                token=HF_TOKEN,
+            )
+            pipe.transformer.to(torch.bfloat16)
+            if vram_gb >= 38.0:
+                pipe.to("cuda")
+            else:
+                pipe.enable_model_cpu_offload()
+
+        pipe.vae.enable_slicing()
+        pipe.vae.enable_tiling()
         _pipe = pipe
 
     return _pipe, _parser
@@ -136,7 +166,6 @@ def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, c
             y_ext = min(h, y_bottom + int(h * 0.22))
             mask[y_bottom:y_ext, x_min:x_max] = 255
 
-    # Dilate slightly for smooth seam blending while protecting identity regions
     kernel = np.ones((17, 17), np.uint8)
     mask = cv2.dilate(mask, kernel, iterations=1)
 
@@ -220,9 +249,12 @@ def run_tryon(
                 prompt=prompt,
             ).images[0]
 
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     elapsed_ms = int((time.monotonic() - t0) * 1000)
 
-    # Extract person side and un-pad back to original aspect ratio
     tryon_canvas = result.crop((size[0], 0, size[0] * 2, size[1]))
     final_img = tryon_canvas.crop(crop_box).resize(raw_person.size, Image.Resampling.LANCZOS)
 

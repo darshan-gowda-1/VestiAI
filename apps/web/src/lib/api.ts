@@ -67,6 +67,7 @@ export interface SystemStatus {
   remote_gpu_host?: string | null;
   remote_gpu_name?: string | null;
   remote_gpu_vram_gb?: number | null;
+  remote_gpu_strict?: boolean;
 }
 
 export interface UploadedImageItem {
@@ -162,10 +163,10 @@ class ApiClient {
 
   system = {
     status: () => this.request<SystemStatus>("/system/status"),
-    connectRemoteGpu: (url: string, token = "") =>
+    connectRemoteGpu: (url: string, token = "", strictOnly = false) =>
       this.request<SystemStatus>("/system/remote-gpu", {
         method: "POST",
-        body: JSON.stringify({ url, token }),
+        body: JSON.stringify({ url, token, strict_only: strictOnly }),
       }),
     disconnectRemoteGpu: () =>
       this.request<SystemStatus>("/system/remote-gpu", {
@@ -282,7 +283,7 @@ class ApiClient {
       jobId: string,
       onUpdate?: (job: TryOnJobItem) => void,
       intervalMs = 2000,
-      timeoutMs = 300000
+      timeoutMs = 360000
     ): Promise<TryOnJobItem> => {
       const startTime = Date.now();
       while (Date.now() - startTime < timeoutMs) {

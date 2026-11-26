@@ -75,7 +75,7 @@ class RemoteGPUProvider(VirtualTryOnProvider):
         base_url: str,
         token: str = "",
         model_label: str = "fashn-vton-1.5",
-        timeout_seconds: float = 300.0,
+        timeout_seconds: float = 360.0,
     ):
         self.base_url = validate_remote_gpu_url(base_url)
         self.token = (token or "").strip()

@@ -58,6 +58,7 @@ export default function TryOnStudio() {
   const [gpuDrawerOpen, setGpuDrawerOpen] = useState(false);
   const [gpuUrl, setGpuUrl] = useState("");
   const [gpuToken, setGpuToken] = useState("");
+  const [gpuStrictOnly, setGpuStrictOnly] = useState(true);
   const [gpuBusy, setGpuBusy] = useState(false);
   const [gpuMessage, setGpuMessage] = useState<string | null>(null);
 
@@ -224,7 +225,7 @@ export default function TryOnStudio() {
     setGpuMessage(null);
     try {
       await api.ensureSession();
-      const updated = await api.system.connectRemoteGpu(gpuUrl.trim(), gpuToken.trim());
+      const updated = await api.system.connectRemoteGpu(gpuUrl.trim(), gpuToken.trim(), gpuStrictOnly);
       setSystemStatus(updated);
       setGpuMessage(
         `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} (${updated.model}).`
@@ -423,6 +424,17 @@ export default function TryOnStudio() {
               )}
             </div>
           </form>
+
+          <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={gpuStrictOnly}
+              onChange={(e) => setGpuStrictOnly(e.target.checked)}
+            />
+            <span>
+              External GPU Only (strict mode — do not fall back to public Hugging Face Spaces if Colab disconnects)
+            </span>
+          </label>
 
           {systemStatus?.remote_gpu_configured && (
             <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">

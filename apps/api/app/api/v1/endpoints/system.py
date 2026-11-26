@@ -29,6 +29,7 @@ router = APIRouter(tags=["system"])
 class RemoteGPUConnectRequest(BaseModel):
     url: str = Field(..., min_length=8, max_length=300)
     token: Optional[str] = Field("", max_length=200)
+    strict_only: bool = False
 
 
 def _build_system_status_payload() -> dict:
@@ -74,6 +75,7 @@ async def connect_remote_gpu(
         gpu_name=str(health_info.get("gpu_name") or "CUDA GPU"),
         model_name=str(health_info.get("model") or "fashn-vton-1.5"),
         vram_gb=float(health_info.get("vram_gb") or 0.0),
+        strict_only=payload.strict_only,
     )
     return _build_system_status_payload()
 
