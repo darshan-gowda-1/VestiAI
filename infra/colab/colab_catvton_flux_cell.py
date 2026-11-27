@@ -261,7 +261,7 @@ def _launch_worker():
         return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
 
     def verify_token(x_worker_token: str = Header(default="")) -> None:
-        if not hmac.compare_digest(x_worker_token.encode("utf-8"), worker_token.encode("utf-8")):
+        if not hmac.compare_digest((x_worker_token or "").strip().encode("utf-8"), worker_token.encode("utf-8")):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-Worker-Token")
 
     def pad_to_canvas(img: Image.Image, target_size: tuple[int, int]):
@@ -386,14 +386,45 @@ def _launch_worker():
             headers={"X-Model-Name": state["model_label"], "X-Generation-Ms": str(elapsed_ms)},
         )
 
+    import socket
+    import urllib.request
+
     load_models()
+
+    def pick_free_port(start: int = 8001) -> int:
+        for candidate in range(start, start + 50):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if s.connect_ex(("127.0.0.1", candidate)) != 0:
+                    return candidate
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    listen_port = pick_free_port(8001)
     threading.Thread(
-        target=lambda: uvicorn.run(app, host="127.0.0.1", port=8001, log_level="warning"),
+        target=lambda: uvicorn.run(app, host="127.0.0.1", port=listen_port, log_level="warning"),
         daemon=True,
     ).start()
 
+    ready = False
+    for _ in range(30):
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{listen_port}/health",
+                headers={"X-Worker-Token": worker_token},
+            )
+            with urllib.request.urlopen(req, timeout=2) as resp:
+                if resp.status == 200:
+                    ready = True
+                    break
+        except Exception:
+            time.sleep(0.5)
+    if not ready:
+        raise RuntimeError(f"Local CatVTON-Flux server did not start on 127.0.0.1:{listen_port}.")
+
+    subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     proc = subprocess.Popen(
-        ["/usr/local/bin/cloudflared", "tunnel", "--url", "http://127.0.0.1:8001"],
+        ["/usr/local/bin/cloudflared", "tunnel", "--url", f"http://127.0.0.1:{listen_port}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

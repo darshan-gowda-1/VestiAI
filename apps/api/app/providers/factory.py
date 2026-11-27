@@ -12,7 +12,7 @@ from app.providers.decart import DecartProvider
 from app.providers.free_vton import FreeVTONProvider
 from app.providers.gemini import GeminiProvider
 from app.providers.mock import MockProvider
-from app.providers.remote_gpu import RemoteGPUProvider, validate_remote_gpu_url
+from app.providers.remote_gpu import RemoteGPUProvider, clean_worker_token, validate_remote_gpu_url
 
 
 @dataclass
@@ -43,7 +43,7 @@ def set_runtime_remote_gpu(
     safe_url = validate_remote_gpu_url(url)
     with _runtime_lock:
         _runtime_gpu.url = safe_url
-        _runtime_gpu.token = (token or "").strip()
+        _runtime_gpu.token = clean_worker_token(token)
         _runtime_gpu.gpu_name = gpu_name
         _runtime_gpu.model_name = model_name
         _runtime_gpu.vram_gb = vram_gb
@@ -71,7 +71,7 @@ def get_effective_remote_gpu() -> Optional[RuntimeRemoteGPU]:
     if settings.remote_gpu_configured:
         return RuntimeRemoteGPU(
             url=validate_remote_gpu_url(settings.REMOTE_GPU_URL),
-            token=settings.REMOTE_GPU_TOKEN,
+            token=clean_worker_token(settings.REMOTE_GPU_TOKEN),
             gpu_name="Configured Cloud GPU",
             model_name="fashn-vton-1.5",
             strict_only=(settings.AI_PROVIDER.lower().strip() == "remote_gpu") or (not settings.REMOTE_GPU_FALLBACK_ENABLED),

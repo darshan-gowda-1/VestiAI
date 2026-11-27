@@ -4,7 +4,9 @@ Connects VestiAI to an external CUDA server running gpu_worker_server.py (e.g. F
 exposed via Cloudflare Tunnel, ngrok, or private LAN/cloud HTTPS URL.
 """
 import ipaddress
+import json
 import logging
+import re
 import time
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -30,12 +32,21 @@ NOTEBOOK_WEBPAGE_HOSTS = frozenset(
 )
 
 
+def clean_worker_token(raw_token: str) -> str:
+    """Normalize pasted worker tokens (strip whitespace and optional 'Worker Token :' label)."""
+    cleaned = (raw_token or "").strip()
+    cleaned = re.sub(r"^(?:x-worker-token|worker\s*token|token)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
+
 def validate_remote_gpu_url(raw_url: str) -> str:
     """
     Validate and normalize an external GPU worker base URL.
     Blocks non-HTTP(S) schemes, cloud metadata endpoints, and raw notebook webpage URLs.
     """
-    cleaned = (raw_url or "").strip().rstrip("/")
+    cleaned = (raw_url or "").strip()
+    cleaned = re.sub(r"^(?:tunnel\s*url|worker\s*url|url)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.strip().rstrip("/")
     if not cleaned:
         raise ValueError("Remote GPU URL cannot be empty")
 
@@ -49,7 +60,7 @@ def validate_remote_gpu_url(raw_url: str) -> str:
     if hostname in NOTEBOOK_WEBPAGE_HOSTS:
         raise ValueError(
             f"'{hostname}' is a webpage URL, not a running GPU worker tunnel. "
-            "Upload the notebook to Colab, click Run all, and paste the https://....trycloudflare.com Tunnel URL printed by Cell 3."
+            "Upload the notebook to Colab, click Run all, and paste the https://....trycloudflare.com Tunnel URL printed in Colab output."
         )
 
     try:
@@ -63,10 +74,41 @@ def validate_remote_gpu_url(raw_url: str) -> str:
     return cleaned
 
 
+def _looks_like_html(body_text: str, content_type: str = "") -> bool:
+    ct = (content_type or "").lower()
+    lower = (body_text or "").lstrip()[:256].lower()
+    return "text/html" in ct or lower.startswith("<!doctype") or lower.startswith("<html")
+
+
+def format_remote_gpu_error(status_code: int, body_text: str, content_type: str = "") -> str:
+    """Turn raw HTTP/Cloudflare tunnel errors into clear actionable messages."""
+    if status_code == 401:
+        return (
+            "External GPU worker rejected X-Worker-Token (401 Unauthorized). "
+            "Copy BOTH the Tunnel URL and Worker Token from the same active Colab run."
+        )
+    if status_code == 530 or (status_code in (502, 504) and _looks_like_html(body_text, content_type)):
+        return (
+            f"External GPU tunnel is offline or disconnected (HTTP {status_code}). "
+            "Re-run the Colab worker cell and reconnect the new Tunnel URL & Worker Token in Studio."
+        )
+    try:
+        payload = json.loads(body_text)
+        if isinstance(payload, dict) and payload.get("detail"):
+            return f"External GPU worker error ({status_code}): {str(payload['detail'])[:260]}"
+    except ValueError:
+        pass
+    if _looks_like_html(body_text, content_type):
+        return f"External GPU worker returned an HTML error page (HTTP {status_code}). Verify Colab is still running."
+    compact = re.sub(r"\s+", " ", (body_text or "")).strip()[:220]
+    return f"External GPU worker error ({status_code}): {compact or 'Unknown error'}"
+
+
 async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
     """Verify the external GPU worker responds cleanly to /health."""
     safe_url = validate_remote_gpu_url(base_url)
-    headers = {"X-Worker-Token": token} if token else {}
+    clean_token = clean_worker_token(token)
+    headers = {"X-Worker-Token": clean_token} if clean_token else {}
 
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
         try:
@@ -74,10 +116,14 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
         except httpx.RequestError as exc:
             raise RuntimeError(f"Unable to reach GPU worker at {safe_url}: {exc}") from exc
 
-    if res.status_code == 401:
-        raise RuntimeError("GPU worker rejected X-Worker-Token (401 Unauthorized)")
     if res.status_code != 200:
-        raise RuntimeError(f"GPU worker health check failed (HTTP {res.status_code})")
+        raise RuntimeError(
+            format_remote_gpu_error(
+                res.status_code,
+                getattr(res, "text", ""),
+                res.headers.get("content-type", ""),
+            )
+        )
 
     try:
         data = res.json()
@@ -85,7 +131,7 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
         content_type = res.headers.get("content-type", "unknown")
         raise RuntimeError(
             f"External GPU /health returned non-JSON ({content_type}). "
-            "Make sure you pasted the https://....trycloudflare.com Tunnel URL printed by Cell 3 and that Cell 3 is still running."
+            "Make sure you pasted the latest https://....trycloudflare.com Tunnel URL and that the Colab cell is still running."
         ) from exc
 
     if not isinstance(data, dict) or data.get("service") != "vestiai-gpu-worker":
@@ -104,7 +150,7 @@ class RemoteGPUProvider(VirtualTryOnProvider):
         timeout_seconds: float = 360.0,
     ):
         self.base_url = validate_remote_gpu_url(base_url)
-        self.token = (token or "").strip()
+        self.token = clean_worker_token(token)
         self.model_label = model_label
         self.timeout_seconds = timeout_seconds
 
@@ -155,7 +201,11 @@ class RemoteGPUProvider(VirtualTryOnProvider):
 
         if response.status_code != 200:
             raise RuntimeError(
-                f"External GPU worker error ({response.status_code}): {response.text[:220]}"
+                format_remote_gpu_error(
+                    response.status_code,
+                    response.text,
+                    response.headers.get("content-type", ""),
+                )
             )
 
         image_data = validate_and_format_output(

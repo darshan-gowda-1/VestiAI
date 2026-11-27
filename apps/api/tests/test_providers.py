@@ -290,9 +290,19 @@ def test_is_remote_gpu_fallback_allowed() -> None:
 
 @pytest.mark.asyncio
 async def test_remote_gpu_probe_rejects_webpage_and_non_json(monkeypatch):
-    """Verify notebook webpage URLs and HTML/non-JSON responses produce clear messages."""
+    """Verify notebook webpage URLs, Tunnel prefixes, 530 HTML errors, and non-JSON responses produce clear messages."""
     import httpx
-    from app.providers.remote_gpu import probe_remote_gpu
+    from app.providers.remote_gpu import clean_worker_token, format_remote_gpu_error, probe_remote_gpu
+
+    assert clean_worker_token("Worker Token :  tok_abc_123 \n") == "tok_abc_123"
+    assert (
+        validate_remote_gpu_url("Tunnel URL   : https://abc-xyz.trycloudflare.com/")
+        == "https://abc-xyz.trycloudflare.com"
+    )
+    msg_530 = format_remote_gpu_error(530, "<!doctype html><html><body>Cloudflare error</body></html>", "text/html")
+    assert "offline or disconnected (HTTP 530)" in msg_530
+    msg_json = format_remote_gpu_error(500, '{"detail":"RuntimeError: OOM"}', "application/json")
+    assert "RuntimeError: OOM" in msg_json
 
     with pytest.raises(ValueError, match="webpage URL"):
         validate_remote_gpu_url("https://colab.research.google.com/notebooks/antigravity_cli.ipynb")
@@ -305,9 +315,10 @@ async def test_remote_gpu_probe_rejects_webpage_and_non_json(monkeypatch):
             raise ValueError("Expecting value: line 1 column 1 (char 0)")
 
     async def mock_get(self, url, headers=None, **kwargs):
+        assert headers["X-Worker-Token"] == "tok"
         return HtmlResp()
 
     monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
 
     with pytest.raises(RuntimeError, match="non-JSON"):
-        await probe_remote_gpu("https://abc-xyz.trycloudflare.com", token="tok")
+        await probe_remote_gpu("https://abc-xyz.trycloudflare.com", token="Worker Token : tok ")

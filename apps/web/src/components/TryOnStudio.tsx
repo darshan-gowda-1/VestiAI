@@ -226,10 +226,21 @@ export default function TryOnStudio() {
 
   const handleConnectRemoteGpu = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanedUrl = gpuUrl.trim();
+    const cleanedUrl = gpuUrl
+      .trim()
+      .replace(/^(?:tunnel\s*url|worker\s*url|url)\s*:\s*/i, "")
+      .trim()
+      .replace(/\/+$/, "");
+    const cleanedToken = gpuToken
+      .trim()
+      .replace(/^(?:x-worker-token|worker\s*token|token)\s*:\s*/i, "")
+      .trim();
+    setGpuUrl(cleanedUrl);
+    setGpuToken(cleanedToken);
+
     if (!cleanedUrl) {
       setGpuMessageIsError(true);
-      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL printed by Colab Cell 3.");
+      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL printed in Colab output.");
       return;
     }
 
@@ -245,7 +256,7 @@ export default function TryOnStudio() {
       ) {
         setGpuMessageIsError(true);
         setGpuMessage(
-          `You pasted a webpage URL (${host}), not the worker tunnel URL. Open the notebook in Google Colab, click Runtime -> Run all, wait for Cell 3, and paste the https://....trycloudflare.com Tunnel URL printed in Cell 3 output.`
+          `You pasted a webpage URL (${host}), not the worker tunnel URL. Open the notebook in Google Colab, click Runtime -> Run all, wait for startup, and paste the https://....trycloudflare.com Tunnel URL printed by Colab.`
         );
         return;
       }
@@ -260,15 +271,20 @@ export default function TryOnStudio() {
     setGpuMessageIsError(false);
     try {
       await api.ensureSession();
-      const updated = await api.system.connectRemoteGpu(cleanedUrl, gpuToken.trim(), gpuStrictOnly);
+      const updated = await api.system.connectRemoteGpu(cleanedUrl, cleanedToken, gpuStrictOnly);
       setSystemStatus(updated);
       setGpuMessageIsError(false);
       setGpuMessage(
         `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} (${updated.model}).`
       );
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not connect to external GPU worker.";
       setGpuMessageIsError(true);
-      setGpuMessage(err instanceof Error ? err.message : "Could not connect to external GPU worker.");
+      setGpuMessage(
+        systemStatus?.remote_gpu_configured
+          ? `${msg} (Note: your previously saved external worker stays selected above until you click Disconnect or connect a valid pair.)`
+          : msg
+      );
     } finally {
       setGpuBusy(false);
     }
@@ -401,7 +417,7 @@ export default function TryOnStudio() {
                 <strong>Runtime → Change runtime type → GPU</strong>, click{" "}
                 <strong>Runtime → Run all</strong>, and paste the{" "}
                 <code className="font-mono text-foreground">https://….trycloudflare.com</code>{" "}
-                Tunnel URL &amp; Token printed by <strong>Cell 3</strong> (not the{" "}
+                Tunnel URL &amp; Token printed by <strong>Colab</strong> (not the{" "}
                 <code className="font-mono">colab.research.google.com</code> browser URL):
               </p>
               <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
@@ -442,10 +458,10 @@ export default function TryOnStudio() {
           <form onSubmit={handleConnectRemoteGpu} className="grid gap-3 sm:grid-cols-12 items-end">
             <div className="sm:col-span-6">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Cloudflare Tunnel URL (Printed by Colab Cell 3)
+                Cloudflare Tunnel URL (From Colab Output)
               </label>
               <input
-                type="url"
+                type="text"
                 value={gpuUrl}
                 onChange={(e) => setGpuUrl(e.target.value)}
                 placeholder="https://example-words.trycloudflare.com"

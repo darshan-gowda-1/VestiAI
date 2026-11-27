@@ -35,7 +35,7 @@ def _get_pipeline() -> TryOnPipeline:
 def verify_token(x_worker_token: str = Header(default="")) -> None:
     if not WORKER_TOKEN:
         return
-    if not hmac.compare_digest(x_worker_token.encode("utf-8"), WORKER_TOKEN.encode("utf-8")):
+    if not hmac.compare_digest((x_worker_token or "").strip().encode("utf-8"), WORKER_TOKEN.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-Worker-Token header",
