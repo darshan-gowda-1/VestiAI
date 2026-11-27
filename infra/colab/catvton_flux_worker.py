@@ -67,8 +67,11 @@ _embed_cache: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
 def _clear_cuda() -> None:
     sys.last_traceback = sys.last_value = sys.last_type = None
     gc.collect()
+    gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            torch.cuda.ipc_collect()
 
 
 def _ensure_free_vram(min_gb: float, phase: str) -> None:
@@ -77,7 +80,7 @@ def _ensure_free_vram(min_gb: float, phase: str) -> None:
     free_gb = torch.cuda.mem_get_info()[0] / 1e9
     if free_gb < min_gb:
         raise RuntimeError(
-            f"Only {free_gb:.1f} GiB GPU VRAM is free before {phase}. "
+            f"Only {free_gb:.1f} GB GPU VRAM is free before {phase}. "
             "Restart your GPU worker session and try again."
         )
 
@@ -149,6 +152,11 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
                     )
                     _embed_cache[p] = (pe.detach().cpu(), ppe.detach().cpu())
     finally:
+        if clip is not None:
+            try:
+                clip.to("cpu")
+            except Exception:
+                pass
         del enc_pipe, clip, t5
         _clear_cuda()
 

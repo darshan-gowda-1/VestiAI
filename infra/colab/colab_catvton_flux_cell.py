@@ -125,6 +125,12 @@ def _launch_worker():
 
     _disable_caching_warmup()
 
+    import builtins
+
+    prev_stop = getattr(builtins, "_vestiai_stop_worker", None)
+    if callable(prev_stop):
+        prev_stop()
+
     worker_token = secrets.token_urlsafe(24)
     app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.3.0")
     gpu_lock = threading.Lock()
@@ -133,8 +139,11 @@ def _launch_worker():
     def clear_cuda():
         sys.last_traceback = sys.last_value = sys.last_type = None
         gc.collect()
+        gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+            if hasattr(torch.cuda, "ipc_collect"):
+                torch.cuda.ipc_collect()
 
     def get_vram_gb() -> float:
         return round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2) if torch.cuda.is_available() else 0.0
@@ -145,7 +154,7 @@ def _launch_worker():
         free_gb = torch.cuda.mem_get_info()[0] / 1e9
         if free_gb < min_gb:
             raise RuntimeError(
-                f"Only {free_gb:.1f} GiB GPU VRAM is free before {phase} (an earlier failed cell in this Colab session is still holding VRAM). "
+                f"Only {free_gb:.1f} GB GPU VRAM is free before {phase} (an earlier un-restarted cell in this Colab kernel is still holding VRAM). "
                 "Click Runtime -> Restart session in Colab and run this cell once cleanly."
             )
 
@@ -191,6 +200,11 @@ def _launch_worker():
                         )
                         state["embed_cache"][p] = (pe.detach().cpu(), ppe.detach().cpu())
         finally:
+            if clip is not None:
+                try:
+                    clip.to("cpu")
+                except Exception:
+                    pass
             del enc_pipe, clip, t5
             clear_cuda()
 
@@ -401,10 +415,9 @@ def _launch_worker():
             return int(s.getsockname()[1])
 
     listen_port = pick_free_port(8001)
-    threading.Thread(
-        target=lambda: uvicorn.run(app, host="127.0.0.1", port=listen_port, log_level="warning"),
-        daemon=True,
-    ).start()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=listen_port, log_level="warning"))
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
 
     ready = False
     for _ in range(30):
@@ -420,6 +433,7 @@ def _launch_worker():
         except Exception:
             time.sleep(0.5)
     if not ready:
+        server.should_exit = True
         raise RuntimeError(f"Local CatVTON-Flux server did not start on 127.0.0.1:{listen_port}.")
 
     subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -429,6 +443,21 @@ def _launch_worker():
         stderr=subprocess.STDOUT,
         text=True,
     )
+
+    def stop_current_worker():
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        server.should_exit = True
+        server_thread.join(timeout=3.0)
+        state["pipe"] = None
+        state["parser"] = None
+        state["embed_cache"].clear()
+        clear_cuda()
+
+    builtins._vestiai_stop_worker = stop_current_worker
+
     tunnel_url = None
     t0 = time.time()
     while time.time() - t0 < 45:
@@ -441,6 +470,7 @@ def _launch_worker():
             break
 
     if not tunnel_url:
+        stop_current_worker()
         raise RuntimeError("Cloudflare tunnel did not start within 45s. Please re-run this cell.")
 
     print("=" * 64)
@@ -449,8 +479,11 @@ def _launch_worker():
     print(f"Worker Token : {worker_token}")
     print("Paste these into VestiAI Studio -> Connect Colab GPU!")
     print("=" * 64)
-    while proc.poll() is None:
-        time.sleep(5)
+    try:
+        while proc.poll() is None:
+            time.sleep(5)
+    finally:
+        stop_current_worker()
 
 
 if __name__ == "__main__":

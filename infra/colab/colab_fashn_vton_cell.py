@@ -91,6 +91,12 @@ def _launch_worker(weights_dir: Path):
     from fashn_vton import TryOnPipeline
     from PIL import Image, ImageOps
 
+    import builtins
+
+    prev_stop = getattr(builtins, "_vestiai_stop_worker", None)
+    if callable(prev_stop):
+        prev_stop()
+
     worker_token = secrets.token_urlsafe(24)
     app = FastAPI(title="VestiAI External GPU Worker", version="1.1.0")
     gpu_lock = threading.Lock()
@@ -174,10 +180,9 @@ def _launch_worker(weights_dir: Path):
             return int(s.getsockname()[1])
 
     listen_port = pick_free_port(8001)
-    threading.Thread(
-        target=lambda: uvicorn.run(app, host="127.0.0.1", port=listen_port, log_level="warning"),
-        daemon=True,
-    ).start()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=listen_port, log_level="warning"))
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
 
     ready = False
     for _ in range(30):
@@ -193,6 +198,7 @@ def _launch_worker(weights_dir: Path):
         except Exception:
             time.sleep(0.5)
     if not ready:
+        server.should_exit = True
         raise RuntimeError(f"Local FASHN VTON server did not start on 127.0.0.1:{listen_port}.")
 
     subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -202,6 +208,22 @@ def _launch_worker(weights_dir: Path):
         stderr=subprocess.STDOUT,
         text=True,
     )
+
+    def stop_current_worker():
+        import gc
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        server.should_exit = True
+        server_thread.join(timeout=3.0)
+        state["pipe"] = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    builtins._vestiai_stop_worker = stop_current_worker
+
     tunnel_url = None
     t0 = time.time()
     while time.time() - t0 < 45:
@@ -214,6 +236,7 @@ def _launch_worker(weights_dir: Path):
             break
 
     if not tunnel_url:
+        stop_current_worker()
         raise RuntimeError("Cloudflare tunnel did not start within 45s. Please re-run this cell.")
 
     print("=" * 64)
@@ -222,8 +245,11 @@ def _launch_worker(weights_dir: Path):
     print(f"Worker Token : {worker_token}")
     print("Paste these into VestiAI Studio -> Connect Colab GPU!")
     print("=" * 64)
-    while proc.poll() is None:
-        time.sleep(5)
+    try:
+        while proc.poll() is None:
+            time.sleep(5)
+    finally:
+        stop_current_worker()
 
 
 if __name__ == "__main__":
