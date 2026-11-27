@@ -103,11 +103,10 @@ def _disable_caching_warmup():
 
 
 def _build_prompt(desc: str) -> str:
-    clean = (desc or "garment").strip() or "garment"
+    clean = (desc or "garment").strip()[:120] or "garment"
     return (
-        "The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
-        f"[IMAGE1] Detailed product shot of a {clean} "
-        "[IMAGE2] The same cloth is worn naturally by the model while keeping face, hair, and background unchanged."
+        f"Pair of images showing clothing on a model; [IMAGE1] Product shot of {clean}. "
+        "[IMAGE2] Same garment worn naturally with face, hair, and background unchanged."
     )
 
 
@@ -331,34 +330,46 @@ def _launch_worker():
         m_tf = transforms.Compose([transforms.ToTensor()])
 
         t0 = time.monotonic()
-        with gpu_lock:
-            pipe, parser = load_models()
-            m_pil = build_clothing_mask(parser, p_canv, category)
-            m_ten = m_tf(m_pil)[:1]
-            inp = torch.cat([rgb_tf(g_canv), rgb_tf(p_canv)], dim=2)
-            ext_m = torch.cat([torch.zeros_like(m_ten), m_ten], dim=2)
-            prompt = _build_prompt(garment_description.strip() or f"{category} garment")
-            gen = torch.Generator(device="cuda" if vram >= 38.0 else "cpu").manual_seed(seed)
+        try:
+            with gpu_lock:
+                if state["parser"] is None:
+                    state["parser"] = FashnHumanParser(device="cpu")
+                parser = state["parser"]
+                m_pil = build_clothing_mask(parser, p_canv, category)
+                m_ten = m_tf(m_pil)[:1]
+                inp = torch.cat([rgb_tf(g_canv), rgb_tf(p_canv)], dim=2)
+                ext_m = torch.cat([torch.zeros_like(m_ten), m_ten], dim=2)
+                prompt = _build_prompt(garment_description.strip() or f"{category} garment")
+                gen = torch.Generator(device="cuda" if vram >= 38.0 else "cpu").manual_seed(seed)
 
-            if quantized:
-                pe, ppe = get_prompt_embeds_for_t4(prompt, vram)
-                pipe = state["pipe"]
-                pipe_kwargs = {"prompt_embeds": pe, "pooled_prompt_embeds": ppe}
-            else:
-                pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
+                # Release denoiser BEFORE grabbing a local `pipe` ref so VRAM frees cleanly (~14 GiB)
+                if quantized:
+                    pe, ppe = get_prompt_embeds_for_t4(prompt, vram)
+                    pipe, _ = load_models()
+                    pipe_kwargs = {"prompt_embeds": pe, "pooled_prompt_embeds": ppe}
+                else:
+                    pipe, _ = load_models()
+                    pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
 
-            with torch.inference_mode():
-                out_img = pipe(
-                    height=size[1],
-                    width=size[0] * 2,
-                    image=inp,
-                    mask_image=ext_m,
-                    num_inference_steps=max(18, min(num_timesteps, 50)),
-                    generator=gen,
-                    guidance_scale=guidance_scale,
-                    **pipe_kwargs,
-                ).images[0]
+                with torch.inference_mode():
+                    out_img = pipe(
+                        height=size[1],
+                        width=size[0] * 2,
+                        image=inp,
+                        mask_image=ext_m,
+                        num_inference_steps=max(18, min(num_timesteps, 50)),
+                        generator=gen,
+                        guidance_scale=guidance_scale,
+                        **pipe_kwargs,
+                    ).images[0]
+                del pipe
+                clear_cuda()
+        except Exception as exc:
             clear_cuda()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"{type(exc).__name__}: {exc}",
+            ) from exc
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         final_img = (

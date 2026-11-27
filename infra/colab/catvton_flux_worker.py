@@ -97,11 +97,10 @@ def _use_4bit(vram_gb: float) -> bool:
 
 
 def _build_prompt(desc: str) -> str:
-    clean = (desc or "garment").strip() or "garment"
+    clean = (desc or "garment").strip()[:120] or "garment"
     return (
-        "The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
-        f"[IMAGE1] Detailed product shot of a {clean} "
-        "[IMAGE2] The same cloth is worn naturally by the model while keeping face, hair, and background unchanged."
+        f"Pair of images showing clothing on a model; [IMAGE1] Product shot of {clean}. "
+        "[IMAGE2] Same garment worn naturally with face, hair, and background unchanged."
     )
 
 
@@ -311,7 +310,7 @@ def run_tryon(
     guidance_scale: float = Form(30.0),
     seed: int = Form(42),
 ):
-    global _pipe
+    global _pipe, _parser
     raw_person = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
     raw_garment = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
 
@@ -327,49 +326,58 @@ def run_tryon(
     mask_tf = transforms.Compose([transforms.ToTensor()])
 
     t0 = time.monotonic()
-    with _gpu_lock:
-        pipe, parser = _load_models()
-        mask_pil = _build_clothing_mask(parser, person_canvas, category)
+    try:
+        with _gpu_lock:
+            if _parser is None:
+                _parser = FashnHumanParser(device="cpu")
+            mask_pil = _build_clothing_mask(_parser, person_canvas, category)
 
-        image_tensor = rgb_tf(person_canvas)
-        garment_tensor = rgb_tf(garment_canvas)
-        mask_tensor = mask_tf(mask_pil)[:1]
+            image_tensor = rgb_tf(person_canvas)
+            garment_tensor = rgb_tf(garment_canvas)
+            mask_tensor = mask_tf(mask_pil)[:1]
 
-        inpaint_image = torch.cat([garment_tensor, image_tensor], dim=2)
-        extended_mask = torch.cat([torch.zeros_like(mask_tensor), mask_tensor], dim=2)
+            inpaint_image = torch.cat([garment_tensor, image_tensor], dim=2)
+            extended_mask = torch.cat([torch.zeros_like(mask_tensor), mask_tensor], dim=2)
 
-        prompt = _build_prompt(garment_description.strip() or f"{category} garment")
-        gen_device = "cuda" if (torch.cuda.is_available() and vram_gb >= 38.0) else "cpu"
-        generator = torch.Generator(device=gen_device).manual_seed(seed)
+            prompt = _build_prompt(garment_description.strip() or f"{category} garment")
+            gen_device = "cuda" if (torch.cuda.is_available() and vram_gb >= 38.0) else "cpu"
+            generator = torch.Generator(device=gen_device).manual_seed(seed)
 
-        if quantized:
-            if prompt not in _embed_cache:
-                _pipe = None
-                _clear_cuda()
-                _encode_prompts_on_gpu([prompt])
-                _pipe = _load_denoiser_pipe(True, vram_gb)
-                pipe = _pipe
-            pe, ppe = _embed_cache[prompt]
-            pipe_kwargs = {
-                "prompt_embeds": pe.to("cuda", dtype=torch.float16),
-                "pooled_prompt_embeds": ppe.to("cuda", dtype=torch.float16),
-            }
-        else:
-            pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
+            if quantized:
+                if prompt not in _embed_cache:
+                    _pipe = None
+                    _clear_cuda()
+                    _encode_prompts_on_gpu([prompt])
+                pipe, _ = _load_models()
+                pe, ppe = _embed_cache[prompt]
+                pipe_kwargs = {
+                    "prompt_embeds": pe.to("cuda", dtype=torch.float16),
+                    "pooled_prompt_embeds": ppe.to("cuda", dtype=torch.float16),
+                }
+            else:
+                pipe, _ = _load_models()
+                pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
 
-        with torch.inference_mode():
-            result = pipe(
-                height=size[1],
-                width=size[0] * 2,
-                image=inpaint_image,
-                mask_image=extended_mask,
-                num_inference_steps=steps,
-                generator=generator,
-                guidance_scale=guidance_scale,
-                **pipe_kwargs,
-            ).images[0]
+            with torch.inference_mode():
+                result = pipe(
+                    height=size[1],
+                    width=size[0] * 2,
+                    image=inpaint_image,
+                    mask_image=extended_mask,
+                    num_inference_steps=steps,
+                    generator=generator,
+                    guidance_scale=guidance_scale,
+                    **pipe_kwargs,
+                ).images[0]
 
+            del pipe
+            _clear_cuda()
+    except Exception as exc:
         _clear_cuda()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"{type(exc).__name__}: {exc}",
+        ) from exc
 
     elapsed_ms = int((time.monotonic() - t0) * 1000)
 
