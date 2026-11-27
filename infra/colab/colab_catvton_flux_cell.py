@@ -44,29 +44,39 @@ def _setup_colab():
     vram = torch.cuda.get_device_properties(0).total_memory / 1e9
     print(f"GPU Ready: {torch.cuda.get_device_name(0)} ({vram:.1f} GB VRAM)")
 
-    print("Installing CatVTON-Flux worker packages (takes ~1-2 min once)...")
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-q",
-            "git+https://github.com/huggingface/diffusers.git",
-            "transformers",
-            "accelerate",
-            "peft",
-            "bitsandbytes",
-            "sentencepiece",
-            "protobuf",
-            "fashn-human-parser",
-            "fastapi",
-            "uvicorn",
-            "python-multipart",
-            "opencv-python-headless",
-        ],
-        check=True,
-    )
+    check_cmd = [
+        sys.executable,
+        "-c",
+        (
+            "import diffusers, transformers, accelerate, peft, bitsandbytes, "
+            "fashn_human_parser, fastapi, uvicorn, multipart, cv2, sentencepiece; "
+            "from diffusers import FluxFillPipeline"
+        ),
+    ]
+    if subprocess.run(check_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        print("Installing CatVTON-Flux worker packages (takes ~1-2 min once)...")
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "-q",
+                "-U",
+                "git+https://github.com/huggingface/diffusers.git",
+                "transformers",
+                "accelerate",
+                "peft",
+                "bitsandbytes",
+                "sentencepiece",
+                "protobuf",
+                "fashn-human-parser",
+                "fastapi",
+                "uvicorn",
+                "python-multipart",
+            ],
+            check=True,
+        )
     if not os.path.exists("/usr/local/bin/cloudflared"):
         subprocess.run(
             [
@@ -90,16 +100,18 @@ def _disable_caching_warmup():
     import transformers.modeling_utils
 
     noop = lambda *args, **kwargs: None  # noqa: E731
+    for mod in list(sys.modules.values()):
+        name = getattr(mod, "__name__", "")
+        if mod is None or not name.startswith(("diffusers", "transformers")):
+            continue
+        for attr in ("caching_allocator_warmup", "_caching_allocator_warmup"):
+            if hasattr(mod, attr):
+                setattr(mod, attr, noop)
     transformers.modeling_utils.caching_allocator_warmup = noop
-    if hasattr(transformers.modeling_utils, "_caching_allocator_warmup"):
-        transformers.modeling_utils._caching_allocator_warmup = noop
+    transformers.modeling_utils._caching_allocator_warmup = noop
     diffusers.models.model_loading_utils._caching_allocator_warmup = noop
-    if hasattr(diffusers.models.modeling_utils, "_caching_allocator_warmup"):
-        diffusers.models.modeling_utils._caching_allocator_warmup = noop
-    if hasattr(diffusers.models.modeling_utils, "caching_allocator_warmup"):
-        diffusers.models.modeling_utils.caching_allocator_warmup = noop
-    if hasattr(diffusers.pipelines.pipeline_utils, "_caching_allocator_warmup"):
-        diffusers.pipelines.pipeline_utils._caching_allocator_warmup = noop
+    diffusers.models.modeling_utils._caching_allocator_warmup = noop
+    diffusers.pipelines.pipeline_utils._caching_allocator_warmup = noop
 
 
 def _build_prompt(desc: str) -> str:
@@ -151,7 +163,9 @@ def _launch_worker():
     def ensure_free_vram(min_gb: float, phase: str):
         if not torch.cuda.is_available():
             return
-        free_gb = torch.cuda.mem_get_info()[0] / 1e9
+        free_bytes = torch.cuda.mem_get_info()[0]
+        reusable_bytes = max(0, torch.cuda.memory_reserved() - torch.cuda.memory_allocated())
+        free_gb = (free_bytes + reusable_bytes) / 1e9
         if free_gb < min_gb:
             raise RuntimeError(
                 f"Only {free_gb:.1f} GB GPU VRAM is free before {phase} (an earlier un-restarted cell in this Colab kernel is still holding VRAM). "
@@ -179,6 +193,7 @@ def _launch_worker():
                 BASE_FLUX_REPO,
                 subfolder="text_encoder_2",
                 quantization_config=t5_bnb,
+                device_map={"": 0},
                 torch_dtype=torch.float16,
             )
             enc_pipe = FluxFillPipeline.from_pretrained(
@@ -211,7 +226,7 @@ def _launch_worker():
     def load_denoiser_pipe(quantized: bool, vram_gb: float):
         clear_cuda()
         if quantized:
-            ensure_free_vram(8.5, "4-bit CatVTON-Flux loading")
+            ensure_free_vram(7.5, "4-bit CatVTON-Flux loading")
         dtype = torch.float16 if quantized else torch.bfloat16
         repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
         state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
@@ -244,6 +259,20 @@ def _launch_worker():
         pipe.vae.enable_tiling()
         return pipe
 
+    def normalize_category(category: str) -> str:
+        c = (category or "jacket").lower().strip()
+        if c in ("dress", "dresses", "one-pieces", "onepiece", "gown"):
+            return "dress"
+        if c in ("trousers", "pants", "jeans", "bottoms", "lower_body", "shorts"):
+            return "trousers"
+        if c in ("skirt", "skirts"):
+            return "skirt"
+        if c in ("tshirt", "t-shirt", "tee"):
+            return "tshirt"
+        if c in ("shirt", "blouse", "top", "tops", "upper_body"):
+            return "shirt"
+        return "jacket"
+
     def load_models():
         if state["parser"] is None:
             # Run SegFormer parsing on CPU (~0.25 GB RAM, 0.00 GB GPU VRAM)
@@ -264,14 +293,18 @@ def _launch_worker():
                 raise
         return state["pipe"], state["parser"]
 
-    def get_prompt_embeds_for_t4(prompt: str, vram_gb: float):
-        if prompt not in state["embed_cache"]:
-            # Temporarily free denoiser to encode custom garment description, then reload from local SSD cache
-            state["pipe"] = None
-            clear_cuda()
-            encode_prompts_on_gpu([prompt])
-            state["pipe"] = load_denoiser_pipe(True, vram_gb)
-        pe, ppe = state["embed_cache"][prompt]
+    def get_prompt_embeds_for_t4(prompt: str, category: str):
+        norm_cat = normalize_category(category)
+        key = (
+            prompt
+            if prompt in state["embed_cache"]
+            else (
+                _build_prompt(f"{norm_cat} garment")
+                if _build_prompt(f"{norm_cat} garment") in state["embed_cache"]
+                else _build_prompt("garment")
+            )
+        )
+        pe, ppe = state["embed_cache"][key]
         return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
 
     def verify_token(x_worker_token: str = Header(default="")) -> None:
@@ -291,7 +324,7 @@ def _launch_worker():
     def build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, category: str) -> Image.Image:
         seg = parser.predict(np.array(person_canvas))
         h, w = seg.shape
-        cat = (category or "jacket").lower().strip()
+        cat = normalize_category(category)
         target = (
             np.isin(seg, [3, 4, 5, 6, 16])
             if cat == "dress"
@@ -346,9 +379,7 @@ def _launch_worker():
         t0 = time.monotonic()
         try:
             with gpu_lock:
-                if state["parser"] is None:
-                    state["parser"] = FashnHumanParser(device="cpu")
-                parser = state["parser"]
+                pipe, parser = load_models()
                 m_pil = build_clothing_mask(parser, p_canv, category)
                 m_ten = m_tf(m_pil)[:1]
                 inp = torch.cat([rgb_tf(g_canv), rgb_tf(p_canv)], dim=2)
@@ -356,13 +387,10 @@ def _launch_worker():
                 prompt = _build_prompt(garment_description.strip() or f"{category} garment")
                 gen = torch.Generator(device="cuda" if vram >= 38.0 else "cpu").manual_seed(seed)
 
-                # Release denoiser BEFORE grabbing a local `pipe` ref so VRAM frees cleanly (~14 GiB)
                 if quantized:
-                    pe, ppe = get_prompt_embeds_for_t4(prompt, vram)
-                    pipe, _ = load_models()
+                    pe, ppe = get_prompt_embeds_for_t4(prompt, category)
                     pipe_kwargs = {"prompt_embeds": pe, "pooled_prompt_embeds": ppe}
                 else:
-                    pipe, _ = load_models()
                     pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
 
                 with torch.inference_mode():
@@ -376,7 +404,6 @@ def _launch_worker():
                         guidance_scale=guidance_scale,
                         **pipe_kwargs,
                     ).images[0]
-                del pipe
                 clear_cuda()
         except Exception as exc:
             clear_cuda()

@@ -32,14 +32,16 @@ from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
 from transformers import CLIPTextModel, T5EncoderModel
 
 _noop_warmup = lambda *args, **kwargs: None  # noqa: E731
+for _mod in list(sys.modules.values()):
+    if _mod is not None and getattr(_mod, "__name__", "").startswith(("diffusers", "transformers")):
+        for _attr in ("caching_allocator_warmup", "_caching_allocator_warmup"):
+            if hasattr(_mod, _attr):
+                setattr(_mod, _attr, _noop_warmup)
 transformers.modeling_utils.caching_allocator_warmup = _noop_warmup
-if hasattr(transformers.modeling_utils, "_caching_allocator_warmup"):
-    transformers.modeling_utils._caching_allocator_warmup = _noop_warmup
+transformers.modeling_utils._caching_allocator_warmup = _noop_warmup
 diffusers.models.model_loading_utils._caching_allocator_warmup = _noop_warmup
-if hasattr(diffusers.models.modeling_utils, "_caching_allocator_warmup"):
-    diffusers.models.modeling_utils._caching_allocator_warmup = _noop_warmup
-if hasattr(diffusers.pipelines.pipeline_utils, "_caching_allocator_warmup"):
-    diffusers.pipelines.pipeline_utils._caching_allocator_warmup = _noop_warmup
+diffusers.models.modeling_utils._caching_allocator_warmup = _noop_warmup
+diffusers.pipelines.pipeline_utils._caching_allocator_warmup = _noop_warmup
 
 WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
 HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
@@ -77,7 +79,9 @@ def _clear_cuda() -> None:
 def _ensure_free_vram(min_gb: float, phase: str) -> None:
     if not torch.cuda.is_available():
         return
-    free_gb = torch.cuda.mem_get_info()[0] / 1e9
+    free_bytes = torch.cuda.mem_get_info()[0]
+    reusable_bytes = max(0, torch.cuda.memory_reserved() - torch.cuda.memory_allocated())
+    free_gb = (free_bytes + reusable_bytes) / 1e9
     if free_gb < min_gb:
         raise RuntimeError(
             f"Only {free_gb:.1f} GB GPU VRAM is free before {phase}. "
@@ -129,6 +133,7 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
             BASE_FLUX_REPO,
             subfolder="text_encoder_2",
             quantization_config=t5_bnb,
+            device_map={"": 0},
             torch_dtype=torch.float16,
             token=HF_TOKEN,
         )
@@ -165,7 +170,7 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
     global _model_label
     _clear_cuda()
     if quantized:
-        _ensure_free_vram(8.5, "4-bit CatVTON-Flux loading")
+        _ensure_free_vram(7.5, "4-bit CatVTON-Flux loading")
     dtype = torch.float16 if quantized else torch.bfloat16
     transformer_repo = (
         "yachty66/4-bit-quantized-catvton-flux"
@@ -254,6 +259,21 @@ def _pad_to_canvas(img: Image.Image, target_size: tuple[int, int], fill=(255, 25
     return canvas, (px, py, px + nw, py + nh)
 
 
+def _normalize_category(category: str) -> str:
+    c = (category or "jacket").lower().strip()
+    if c in ("dress", "dresses", "one-pieces", "onepiece", "gown"):
+        return "dress"
+    if c in ("trousers", "pants", "jeans", "bottoms", "lower_body", "shorts"):
+        return "trousers"
+    if c in ("skirt", "skirts"):
+        return "skirt"
+    if c in ("tshirt", "t-shirt", "tee"):
+        return "tshirt"
+    if c in ("shirt", "blouse", "top", "tops", "upper_body"):
+        return "shirt"
+    return "jacket"
+
+
 def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, category: str) -> Image.Image:
     """
     Generate an automatic binary clothing mask (255 = replace, 0 = keep) from fashn-human-parser.
@@ -262,7 +282,7 @@ def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, c
     """
     seg = parser.predict(np.array(person_canvas))
     h, w = seg.shape
-    cat = (category or "jacket").lower().strip()
+    cat = _normalize_category(category)
 
     if cat == "dress":
         target = np.isin(seg, [3, 4, 5, 6, 16])
@@ -289,6 +309,21 @@ def _build_clothing_mask(parser: FashnHumanParser, person_canvas: Image.Image, c
     protected = np.isin(seg, [1, 2, 9, 11, 13, 15, 17])
     mask[protected] = 0
     return Image.fromarray(mask).convert("RGB")
+
+
+def _get_prompt_embeds_for_t4(prompt: str, category: str) -> tuple[torch.Tensor, torch.Tensor]:
+    norm_cat = _normalize_category(category)
+    key = (
+        prompt
+        if prompt in _embed_cache
+        else (
+            _build_prompt(f"{norm_cat} garment")
+            if _build_prompt(f"{norm_cat} garment") in _embed_cache
+            else _build_prompt("garment")
+        )
+    )
+    pe, ppe = _embed_cache[key]
+    return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
 
 
 @app.get("/health")
@@ -318,7 +353,6 @@ def run_tryon(
     guidance_scale: float = Form(30.0),
     seed: int = Form(42),
 ):
-    global _pipe, _parser
     raw_person = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
     raw_garment = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
 
@@ -336,9 +370,8 @@ def run_tryon(
     t0 = time.monotonic()
     try:
         with _gpu_lock:
-            if _parser is None:
-                _parser = FashnHumanParser(device="cpu")
-            mask_pil = _build_clothing_mask(_parser, person_canvas, category)
+            pipe, parser = _load_models()
+            mask_pil = _build_clothing_mask(parser, person_canvas, category)
 
             image_tensor = rgb_tf(person_canvas)
             garment_tensor = rgb_tf(garment_canvas)
@@ -352,18 +385,9 @@ def run_tryon(
             generator = torch.Generator(device=gen_device).manual_seed(seed)
 
             if quantized:
-                if prompt not in _embed_cache:
-                    _pipe = None
-                    _clear_cuda()
-                    _encode_prompts_on_gpu([prompt])
-                pipe, _ = _load_models()
-                pe, ppe = _embed_cache[prompt]
-                pipe_kwargs = {
-                    "prompt_embeds": pe.to("cuda", dtype=torch.float16),
-                    "pooled_prompt_embeds": ppe.to("cuda", dtype=torch.float16),
-                }
+                pe, ppe = _get_prompt_embeds_for_t4(prompt, category)
+                pipe_kwargs = {"prompt_embeds": pe, "pooled_prompt_embeds": ppe}
             else:
-                pipe, _ = _load_models()
                 pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
 
             with torch.inference_mode():
@@ -378,7 +402,6 @@ def run_tryon(
                     **pipe_kwargs,
                 ).images[0]
 
-            del pipe
             _clear_cuda()
     except Exception as exc:
         _clear_cuda()
