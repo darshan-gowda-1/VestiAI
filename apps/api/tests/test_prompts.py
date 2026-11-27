@@ -1,11 +1,9 @@
 """
 Unit Tests for VestiAI Prompt Service
 """
-import pytest
 from app.services.prompt_service import (
     BASE_PROMPT,
     CATEGORY_PROMPTS,
-    PROMPT_VERSION,
     build_garment_description,
     build_prompt,
     get_available_categories,

@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from io import BytesIO
+from typing import Any
 
 # Must be set before importing torch to reduce CUDA allocation fragmentation on 15GB T4
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -146,7 +147,7 @@ def _launch_worker():
     worker_token = secrets.token_urlsafe(24)
     app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.3.0")
     gpu_lock = threading.Lock()
-    state = {"pipe": None, "parser": None, "model_label": "catvton-flux-beta", "embed_cache": {}}
+    state: dict[str, Any] = {"pipe": None, "parser": None, "model_label": "catvton-flux-beta", "embed_cache": {}}
 
     def clear_cuda():
         sys.last_traceback = sys.last_value = sys.last_type = None
@@ -366,8 +367,10 @@ def _launch_worker():
         guidance_scale: float = Form(30.0),
         seed: int = Form(42),
     ):
-        raw_p = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
-        raw_g = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+        _p_opened = Image.open(BytesIO(person_image.file.read()))
+        raw_p = (ImageOps.exif_transpose(_p_opened) or _p_opened).convert("RGB")
+        _g_opened = Image.open(BytesIO(garment_image.file.read()))
+        raw_g = (ImageOps.exif_transpose(_g_opened) or _g_opened).convert("RGB")
         vram = get_vram_gb()
         quantized = vram < 22.0
         size = (768, 1024) if (resolution == "720p" and vram >= 20.0) else (576, 768)
@@ -483,10 +486,11 @@ def _launch_worker():
         state["embed_cache"].clear()
         clear_cuda()
 
-    builtins._vestiai_stop_worker = stop_current_worker
+    setattr(builtins, "_vestiai_stop_worker", stop_current_worker)
 
     tunnel_url = None
     t0 = time.time()
+    assert proc.stdout is not None
     while time.time() - t0 < 45:
         line = proc.stdout.readline()
         if not line and proc.poll() is not None:

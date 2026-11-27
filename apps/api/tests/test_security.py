@@ -1,8 +1,6 @@
 """
 Unit Tests for VestiAI Authentication & Security
 """
-from datetime import timedelta
-import pytest
 from app.core.security import (
     create_access_token,
     decode_token,

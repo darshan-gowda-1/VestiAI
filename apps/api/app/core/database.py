@@ -2,6 +2,7 @@
 VestiAI Backend - Database Engine, Session & Seed Initialization
 """
 import logging
+from collections.abc import AsyncIterator
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -39,7 +40,7 @@ class Base(DeclarativeBase):
     pass
 
 
-async def get_db() -> AsyncSession:
+async def get_db() -> AsyncIterator[AsyncSession]:
     """FastAPI dependency that yields an async database session."""
     async with async_session_factory() as session:
         try:
@@ -127,12 +128,12 @@ async def seed_catalogue() -> None:
         ]
 
         for p_data in products_data:
-            cat = cat_map[p_data["category_slug"]]
+            cat = cat_map[str(p_data["category_slug"])]
             prod = Product(
-                name=p_data["name"],
-                description=p_data["description"],
+                name=str(p_data["name"]),
+                description=str(p_data["description"]),
                 category_id=cat.id,
-                price=p_data["price"],
+                price=float(p_data["price"]),
                 status="active",
             )
             session.add(prod)
@@ -140,7 +141,7 @@ async def seed_catalogue() -> None:
 
             img = ProductImage(
                 product_id=prod.id,
-                storage_key=p_data["image_key"],
+                storage_key=str(p_data["image_key"]),
                 is_primary=True,
                 sort_order=0,
             )

@@ -36,8 +36,8 @@ def sanitize_and_validate_image(data: bytes) -> tuple[bytes, int, int, str, str]
     try:
         img = Image.open(BytesIO(data))
         img.verify()
-        img = Image.open(BytesIO(data))
-        img = ImageOps.exif_transpose(img)
+        opened = Image.open(BytesIO(data))
+        img = ImageOps.exif_transpose(opened) or opened
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

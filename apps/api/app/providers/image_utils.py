@@ -21,14 +21,15 @@ def _ensure_rgb(img: Image.Image) -> Image.Image:
 
 def inspect_image_size(raw_bytes: bytes) -> tuple[int, int]:
     """Return (width, height) after applying EXIF orientation."""
-    img = ImageOps.exif_transpose(Image.open(BytesIO(raw_bytes)))
+    opened = Image.open(BytesIO(raw_bytes))
+    img = ImageOps.exif_transpose(opened) or opened
     return img.size
 
 
 def normalize_to_jpeg(raw_bytes: bytes, max_dim: int = 2048, quality: int = 95) -> bytes:
     """Normalize input image (PNG/WebP/EXIF-rotated JPEG) into crisp 4:4:4 RGB JPEG bytes."""
-    img = Image.open(BytesIO(raw_bytes))
-    img = _ensure_rgb(ImageOps.exif_transpose(img))
+    opened = Image.open(BytesIO(raw_bytes))
+    img = _ensure_rgb(ImageOps.exif_transpose(opened) or opened)
     img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
     buf = BytesIO()
     img.save(buf, format="JPEG", quality=quality, subsampling=0)
@@ -50,8 +51,8 @@ def validate_and_format_output(
     try:
         verified = Image.open(BytesIO(data))
         verified.verify()
-        img = Image.open(BytesIO(data))
-        img = _ensure_rgb(ImageOps.exif_transpose(img))
+        opened = Image.open(BytesIO(data))
+        img = _ensure_rgb(ImageOps.exif_transpose(opened) or opened)
     except Exception as exc:
         raise RuntimeError(f"{provider_label} response is not a valid image: {exc}") from exc
 

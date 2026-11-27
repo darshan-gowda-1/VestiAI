@@ -9,7 +9,6 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.core.config import settings
 from app.core.database import async_session_factory
 from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
@@ -83,7 +82,8 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                 raise ValueError("Either a garment image or catalogue product must be provided")
 
             # 3. Build controlled server-side edit prompt & concise VTON garment descriptor
-            combined_note = " ".join(filter(None, [product_desc, garment_note])) or None
+            parts = [str(part) for part in (product_desc, garment_note) if part]
+            combined_note = " ".join(parts) if parts else None
             prompt = build_prompt(job.category, combined_note)
             garment_desc = build_garment_description(
                 job.category,

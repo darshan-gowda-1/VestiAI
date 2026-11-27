@@ -18,6 +18,7 @@ import threading
 import time
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 
 def _setup_colab():
@@ -100,7 +101,7 @@ def _launch_worker(weights_dir: Path):
     worker_token = secrets.token_urlsafe(24)
     app = FastAPI(title="VestiAI External GPU Worker", version="1.1.0")
     gpu_lock = threading.Lock()
-    state = {"pipe": None}
+    state: dict[str, Any] = {"pipe": None}
 
     def get_pipeline():
         if state["pipe"] is None:
@@ -136,8 +137,10 @@ def _launch_worker(weights_dir: Path):
     ):
         c = category.lower().strip()
         fashn_cat = "one-pieces" if c == "dress" else ("bottoms" if c in ("trousers", "skirt") else "tops")
-        p_img = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
-        g_img = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+        _p_opened = Image.open(BytesIO(person_image.file.read()))
+        p_img = (ImageOps.exif_transpose(_p_opened) or _p_opened).convert("RGB")
+        _g_opened = Image.open(BytesIO(garment_image.file.read()))
+        g_img = (ImageOps.exif_transpose(_g_opened) or _g_opened).convert("RGB")
         t0 = time.monotonic()
         with gpu_lock:
             pipe = get_pipeline()
@@ -222,10 +225,11 @@ def _launch_worker(weights_dir: Path):
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    builtins._vestiai_stop_worker = stop_current_worker
+    setattr(builtins, "_vestiai_stop_worker", stop_current_worker)
 
     tunnel_url = None
     t0 = time.time()
+    assert proc.stdout is not None
     while time.time() - t0 < 45:
         line = proc.stdout.readline()
         if not line and proc.poll() is not None:

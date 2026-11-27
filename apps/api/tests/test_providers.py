@@ -168,6 +168,7 @@ async def test_gemini_provider_extracts_inline_image(monkeypatch):
             }
 
     async def mock_post(self, url, headers=None, json=None, **kwargs):
+        assert headers is not None
         assert headers["x-goog-api-key"] == "test_gemini_key"
         return FakeResp()
 
@@ -242,6 +243,8 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
         text = ""
 
     async def mock_post(self, url, headers=None, files=None, data=None, **kwargs):
+        assert headers is not None
+        assert data is not None
         assert url == "https://abc.trycloudflare.com/tryon"
         assert headers["X-Worker-Token"] == "tok_123"
         assert data["category"] == "jacket"
@@ -315,6 +318,7 @@ async def test_remote_gpu_probe_rejects_webpage_and_non_json(monkeypatch):
             raise ValueError("Expecting value: line 1 column 1 (char 0)")
 
     async def mock_get(self, url, headers=None, **kwargs):
+        assert headers is not None
         assert headers["X-Worker-Token"] == "tok"
         return HtmlResp()
 

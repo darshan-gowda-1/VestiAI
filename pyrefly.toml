@@ -1,0 +1,38 @@
+project-includes = [
+    "apps/api/**/*.py",
+    "infra/**/*.py",
+    "infra/**/*.ipynb",
+]
+
+project-excludes = [
+    "**/venv/**",
+    "**/.venv/**",
+    "**/node_modules/**",
+    "**/.next/**",
+    "**/__pycache__/**",
+]
+
+search-path = [
+    "apps/api",
+    "infra/colab",
+]
+
+python-interpreter-path = "apps/api/venv/Scripts/python.exe"
+
+ignore-missing-imports = [
+    "diffusers",
+    "diffusers.*",
+    "transformers",
+    "transformers.*",
+    "fashn_human_parser",
+    "fashn_vton",
+    "torch",
+    "torch.*",
+    "torchvision",
+    "torchvision.*",
+    "cv2",
+    "numpy",
+    "nest_asyncio",
+    "worker_server",
+    "catvton_flux_worker",
+]

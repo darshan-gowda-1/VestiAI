@@ -82,8 +82,10 @@ def run_tryon(
     guidance_scale: float = Form(1.5),
     seed: int = Form(42),
 ):
-    person_pil = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
-    garment_pil = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+    _p_opened = Image.open(BytesIO(person_image.file.read()))
+    person_pil = (ImageOps.exif_transpose(_p_opened) or _p_opened).convert("RGB")
+    _g_opened = Image.open(BytesIO(garment_image.file.read()))
+    garment_pil = (ImageOps.exif_transpose(_g_opened) or _g_opened).convert("RGB")
     fashn_cat = _map_category(category)
     photo_type = garment_photo_type if garment_photo_type in ("model", "flat-lay") else "flat-lay"
     steps = max(16, min(num_timesteps, 50))

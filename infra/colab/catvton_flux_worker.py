@@ -353,8 +353,10 @@ def run_tryon(
     guidance_scale: float = Form(30.0),
     seed: int = Form(42),
 ):
-    raw_person = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
-    raw_garment = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
+    _p_opened = Image.open(BytesIO(person_image.file.read()))
+    raw_person = (ImageOps.exif_transpose(_p_opened) or _p_opened).convert("RGB")
+    _g_opened = Image.open(BytesIO(garment_image.file.read()))
+    raw_garment = (ImageOps.exif_transpose(_g_opened) or _g_opened).convert("RGB")
 
     vram_gb = _get_vram_gb()
     quantized = _use_4bit(vram_gb)
