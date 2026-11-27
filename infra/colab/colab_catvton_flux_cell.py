@@ -1,11 +1,11 @@
 """
 VestiAI Single-Cell Google Colab Launcher — CatVTON-Flux (nftblackmagic/catvton-flux)
 
-HOW TO USE (Zero HF Token Required):
-1. Open https://colab.research.google.com -> New notebook
+HOW TO USE (Zero HF Token Required — Memory-Safe for Free Colab T4 15GB):
+1. Open https://colab.research.google.com -> New notebook (if an earlier run OOMed, click Runtime -> Restart session first!)
 2. Runtime -> Change runtime type -> T4 / L4 / A100 GPU
 3. Paste THIS ENTIRE FILE into a single code cell (do NOT copy raw .ipynb JSON!)
-4. Click Run (no Hugging Face license acceptance or token needed!).
+4. Click Run. On < 22GB GPUs (T4), pre-computes 4-bit T5 prompt embeddings first and frees T5 before loading 4-bit CatVTON-Flux.
 """
 import gc
 import hmac
@@ -19,8 +19,19 @@ import threading
 import time
 from io import BytesIO
 
-# Public ungated FLUX.1-dev encoders/VAE/scheduler mirror (Apache-2.0) — no HF_TOKEN needed
+# Must be set before importing torch to reduce CUDA allocation fragmentation on 15GB T4
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 BASE_FLUX_REPO = "Freepik/flux.1-lite-8B"
+DEFAULT_PROMPT_DESCS = (
+    "jacket garment",
+    "shirt garment",
+    "tshirt garment",
+    "dress garment",
+    "trousers garment",
+    "skirt garment",
+    "garment",
+)
 
 
 def _setup_colab():
@@ -71,6 +82,25 @@ def _setup_colab():
     importlib.invalidate_caches()
 
 
+def _disable_caching_warmup():
+    """Prevent transformers/diffusers from pre-allocating multi-GB warmup chunks on 15GB GPUs."""
+    import diffusers.models.modeling_utils
+    import transformers.modeling_utils
+
+    transformers.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
+    if hasattr(diffusers.models.modeling_utils, "caching_allocator_warmup"):
+        diffusers.models.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
+
+
+def _build_prompt(desc: str) -> str:
+    clean = (desc or "garment").strip() or "garment"
+    return (
+        "The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
+        f"[IMAGE1] Detailed product shot of a {clean} "
+        "[IMAGE2] The same cloth is worn naturally by the model while keeping face, hair, and background unchanged."
+    )
+
+
 def _launch_worker():
     import cv2
     import numpy as np
@@ -82,63 +112,130 @@ def _launch_worker():
     from PIL import Image, ImageOps
     from torchvision import transforms
     from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
-    from transformers import T5EncoderModel
+    from transformers import CLIPTextModel, T5EncoderModel
+
+    _disable_caching_warmup()
 
     worker_token = secrets.token_urlsafe(24)
-    app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.2.0")
+    app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.3.0")
     gpu_lock = threading.Lock()
-    state = {"pipe": None, "parser": None, "model_label": "catvton-flux-beta"}
+    state = {"pipe": None, "parser": None, "model_label": "catvton-flux-beta", "embed_cache": {}}
+
+    def clear_cuda():
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     def get_vram_gb() -> float:
         return round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2) if torch.cuda.is_available() else 0.0
 
+    def encode_prompts_on_gpu(prompts: list[str]):
+        """Load 4-bit T5 + CLIP onto empty GPU, compute CPU prompt embeddings, then completely free encoders."""
+        clear_cuda()
+        print(f"Pre-encoding {len(prompts)} prompt(s) in 4-bit (T5 freed afterwards to save VRAM)...")
+        t5_bnb = TransformersBitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+        )
+        clip = None
+        t5 = None
+        enc_pipe = None
+        try:
+            clip = CLIPTextModel.from_pretrained(
+                BASE_FLUX_REPO, subfolder="text_encoder", torch_dtype=torch.float16
+            ).to("cuda")
+            t5 = T5EncoderModel.from_pretrained(
+                BASE_FLUX_REPO,
+                subfolder="text_encoder_2",
+                quantization_config=t5_bnb,
+                torch_dtype=torch.float16,
+            )
+            enc_pipe = FluxFillPipeline.from_pretrained(
+                BASE_FLUX_REPO,
+                vae=None,
+                transformer=None,
+                text_encoder=clip,
+                text_encoder_2=t5,
+                torch_dtype=torch.float16,
+            )
+            with torch.inference_mode():
+                for p in prompts:
+                    if p not in state["embed_cache"]:
+                        pe, ppe, _ = enc_pipe.encode_prompt(
+                            prompt=p,
+                            prompt_2=None,
+                            device=torch.device("cuda"),
+                            max_sequence_length=512,
+                        )
+                        state["embed_cache"][p] = (pe.detach().cpu(), ppe.detach().cpu())
+        finally:
+            del enc_pipe, clip, t5
+            clear_cuda()
+
+    def load_denoiser_pipe(quantized: bool, vram_gb: float):
+        clear_cuda()
+        dtype = torch.float16 if quantized else torch.bfloat16
+        repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
+        state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
+
+        print(f"Loading {state['model_label']} denoiser on {vram_gb:.1f} GB GPU...")
+        transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype)
+        if quantized:
+            # Keep text encoders unloaded (~0 GiB) and only move tiny VAE (~0.17 GiB) onto GPU
+            pipe = FluxFillPipeline.from_pretrained(
+                BASE_FLUX_REPO,
+                transformer=transformer,
+                text_encoder=None,
+                text_encoder_2=None,
+                torch_dtype=torch.float16,
+            )
+            pipe.vae.to("cuda")
+        else:
+            pipe = FluxFillPipeline.from_pretrained(
+                BASE_FLUX_REPO,
+                transformer=transformer,
+                torch_dtype=torch.bfloat16,
+            )
+            pipe.transformer.to(torch.bfloat16)
+            if vram_gb >= 38.0:
+                pipe.to("cuda")
+            else:
+                pipe.enable_model_cpu_offload()
+
+        pipe.vae.enable_slicing()
+        pipe.vae.enable_tiling()
+        return pipe
+
     def load_models():
         if state["parser"] is None:
-            state["parser"] = FashnHumanParser()
+            # Run SegFormer parsing on CPU (~0.25 GB RAM, 0.00 GB GPU VRAM)
+            state["parser"] = FashnHumanParser(device="cpu")
+
         if state["pipe"] is None:
             vram_gb = get_vram_gb()
             quantized = vram_gb < 22.0
-            dtype = torch.float16 if quantized else torch.bfloat16
-            repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
-            state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
-
-            print(f"Loading {state['model_label']} on {vram_gb:.1f} GB GPU (ungated base: {BASE_FLUX_REPO})...")
-            transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype)
-            if quantized:
-                t5_bnb = TransformersBitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_quant_type="nf4",
-                    bnb_4bit_compute_dtype=torch.float16,
-                )
-                t5 = T5EncoderModel.from_pretrained(
-                    BASE_FLUX_REPO,
-                    subfolder="text_encoder_2",
-                    quantization_config=t5_bnb,
-                    torch_dtype=torch.float16,
-                )
-                pipe = FluxFillPipeline.from_pretrained(
-                    BASE_FLUX_REPO,
-                    transformer=transformer,
-                    text_encoder_2=t5,
-                    torch_dtype=torch.float16,
-                )
-                pipe.enable_model_cpu_offload()
-            else:
-                pipe = FluxFillPipeline.from_pretrained(
-                    BASE_FLUX_REPO,
-                    transformer=transformer,
-                    torch_dtype=torch.bfloat16,
-                )
-                pipe.transformer.to(torch.bfloat16)
-                if vram_gb >= 38.0:
-                    pipe.to("cuda")
-                else:
-                    pipe.enable_model_cpu_offload()
-
-            pipe.vae.enable_slicing()
-            pipe.vae.enable_tiling()
-            state["pipe"] = pipe
+            try:
+                if quantized:
+                    missing = [_build_prompt(d) for d in DEFAULT_PROMPT_DESCS if _build_prompt(d) not in state["embed_cache"]]
+                    if missing:
+                        encode_prompts_on_gpu(missing)
+                state["pipe"] = load_denoiser_pipe(quantized, vram_gb)
+            except Exception:
+                state["pipe"] = None
+                clear_cuda()
+                raise
         return state["pipe"], state["parser"]
+
+    def get_prompt_embeds_for_t4(prompt: str, vram_gb: float):
+        if prompt not in state["embed_cache"]:
+            # Temporarily free denoiser to encode custom garment description, then reload from local SSD cache
+            state["pipe"] = None
+            clear_cuda()
+            encode_prompts_on_gpu([prompt])
+            state["pipe"] = load_denoiser_pipe(True, vram_gb)
+        pe, ppe = state["embed_cache"][prompt]
+        return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
 
     def verify_token(x_worker_token: str = Header(default="")) -> None:
         if not hmac.compare_digest(x_worker_token.encode("utf-8"), worker_token.encode("utf-8")):
@@ -202,6 +299,7 @@ def _launch_worker():
         raw_p = ImageOps.exif_transpose(Image.open(BytesIO(person_image.file.read()))).convert("RGB")
         raw_g = ImageOps.exif_transpose(Image.open(BytesIO(garment_image.file.read()))).convert("RGB")
         vram = get_vram_gb()
+        quantized = vram < 22.0
         size = (768, 1024) if (resolution == "720p" and vram >= 20.0) else (576, 768)
         p_canv, box = pad_to_canvas(raw_p, size)
         g_canv, _ = pad_to_canvas(raw_g, size)
@@ -215,13 +313,16 @@ def _launch_worker():
             m_ten = m_tf(m_pil)[:1]
             inp = torch.cat([rgb_tf(g_canv), rgb_tf(p_canv)], dim=2)
             ext_m = torch.cat([torch.zeros_like(m_ten), m_ten], dim=2)
-            desc = garment_description.strip() or f"{category} garment"
-            prompt = (
-                "The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
-                f"[IMAGE1] Detailed product shot of a {desc} "
-                "[IMAGE2] The same cloth is worn naturally by the model while keeping face, hair, and background unchanged."
-            )
+            prompt = _build_prompt(garment_description.strip() or f"{category} garment")
             gen = torch.Generator(device="cuda" if vram >= 38.0 else "cpu").manual_seed(seed)
+
+            if quantized:
+                pe, ppe = get_prompt_embeds_for_t4(prompt, vram)
+                pipe = state["pipe"]
+                pipe_kwargs = {"prompt_embeds": pe, "pooled_prompt_embeds": ppe}
+            else:
+                pipe_kwargs = {"prompt": prompt, "max_sequence_length": 512}
+
             with torch.inference_mode():
                 out_img = pipe(
                     height=size[1],
@@ -230,12 +331,10 @@ def _launch_worker():
                     mask_image=ext_m,
                     num_inference_steps=max(18, min(num_timesteps, 50)),
                     generator=gen,
-                    max_sequence_length=512,
                     guidance_scale=guidance_scale,
-                    prompt=prompt,
+                    **pipe_kwargs,
                 ).images[0]
-            gc.collect()
-            torch.cuda.empty_cache()
+            clear_cuda()
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         final_img = (
