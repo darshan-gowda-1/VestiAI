@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.core.config import settings
-from app.core.database import init_db
 from app.main import app
 
 
@@ -62,11 +61,11 @@ def test_full_tryon_pipeline_and_ownership(monkeypatch):
         assert me_res.status_code == 200
         assert me_res.json()["email"] == "elena@example.com"
 
-        # 3. Upload person & garment images
+        # 3. Upload person & garment images (verify image/jpg normalization too)
         p_up = client.post(
             "/api/v1/uploads/person",
             headers=headers_a,
-            files={"file": ("person.jpg", _make_test_image((200, 180, 160)), "image/jpeg")},
+            files={"file": ("person.jpg", _make_test_image((200, 180, 160)), "image/jpg")},
         )
         assert p_up.status_code == 201
         person_id = p_up.json()["id"]
@@ -197,3 +196,26 @@ def test_realtime_token_forwards_openapi_payload_and_maps_errors(monkeypatch):
         monkeypatch.setattr(httpx.AsyncClient, "post", mock_403)
         res_403 = client.post("/api/v1/realtime/token")
         assert res_403.status_code == 403
+
+
+def test_realtime_token_handles_non_json_422(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(settings, "DECART_API_KEY", "dct_test_master_key")
+
+    class Html422:
+        status_code = 422
+        text = "<html>Validation Failed</html>"
+
+        def json(self):
+            raise ValueError("Expecting value")
+
+    async def mock_post(self, *args, **kwargs):
+        return Html422()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    with TestClient(app) as client:
+        res = client.post("/api/v1/realtime/token")
+        assert res.status_code == 422
+        assert "Validation Failed" in res.json()["detail"]

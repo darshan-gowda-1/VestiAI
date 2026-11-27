@@ -44,6 +44,9 @@ export function CompareSlider({
       onPointerUp={() => {
         draggingRef.current = false;
       }}
+      onPointerCancel={() => {
+        draggingRef.current = false;
+      }}
       className={`relative ${aspectClass} w-full select-none overflow-hidden border border-border bg-surface cursor-ew-resize`}
       role="slider"
       aria-label="Before and after comparison"

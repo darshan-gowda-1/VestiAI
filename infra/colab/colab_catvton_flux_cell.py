@@ -84,12 +84,22 @@ def _setup_colab():
 
 def _disable_caching_warmup():
     """Prevent transformers/diffusers from pre-allocating multi-GB warmup chunks on 15GB GPUs."""
+    import diffusers.models.model_loading_utils
     import diffusers.models.modeling_utils
+    import diffusers.pipelines.pipeline_utils
     import transformers.modeling_utils
 
-    transformers.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
+    noop = lambda *args, **kwargs: None  # noqa: E731
+    transformers.modeling_utils.caching_allocator_warmup = noop
+    if hasattr(transformers.modeling_utils, "_caching_allocator_warmup"):
+        transformers.modeling_utils._caching_allocator_warmup = noop
+    diffusers.models.model_loading_utils._caching_allocator_warmup = noop
+    if hasattr(diffusers.models.modeling_utils, "_caching_allocator_warmup"):
+        diffusers.models.modeling_utils._caching_allocator_warmup = noop
     if hasattr(diffusers.models.modeling_utils, "caching_allocator_warmup"):
-        diffusers.models.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
+        diffusers.models.modeling_utils.caching_allocator_warmup = noop
+    if hasattr(diffusers.pipelines.pipeline_utils, "_caching_allocator_warmup"):
+        diffusers.pipelines.pipeline_utils._caching_allocator_warmup = noop
 
 
 def _build_prompt(desc: str) -> str:
@@ -122,6 +132,7 @@ def _launch_worker():
     state = {"pipe": None, "parser": None, "model_label": "catvton-flux-beta", "embed_cache": {}}
 
     def clear_cuda():
+        sys.last_traceback = sys.last_value = sys.last_type = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -129,9 +140,20 @@ def _launch_worker():
     def get_vram_gb() -> float:
         return round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2) if torch.cuda.is_available() else 0.0
 
+    def ensure_free_vram(min_gb: float, phase: str):
+        if not torch.cuda.is_available():
+            return
+        free_gb = torch.cuda.mem_get_info()[0] / 1e9
+        if free_gb < min_gb:
+            raise RuntimeError(
+                f"Only {free_gb:.1f} GiB GPU VRAM is free before {phase} (an earlier failed cell in this Colab session is still holding VRAM). "
+                "Click Runtime -> Restart session in Colab and run this cell once cleanly."
+            )
+
     def encode_prompts_on_gpu(prompts: list[str]):
         """Load 4-bit T5 + CLIP onto empty GPU, compute CPU prompt embeddings, then completely free encoders."""
         clear_cuda()
+        ensure_free_vram(7.5, "prompt encoding")
         print(f"Pre-encoding {len(prompts)} prompt(s) in 4-bit (T5 freed afterwards to save VRAM)...")
         t5_bnb = TransformersBitsAndBytesConfig(
             load_in_4bit=True,
@@ -175,6 +197,8 @@ def _launch_worker():
 
     def load_denoiser_pipe(quantized: bool, vram_gb: float):
         clear_cuda()
+        if quantized:
+            ensure_free_vram(8.5, "4-bit CatVTON-Flux loading")
         dtype = torch.float16 if quantized else torch.bfloat16
         repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
         state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"

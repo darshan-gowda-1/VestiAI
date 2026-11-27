@@ -13,7 +13,7 @@ import {
   X,
   ArrowRight,
 } from "lucide-react";
-import { api, ProductItem, SystemStatus } from "@/lib/api";
+import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
@@ -67,12 +67,14 @@ export default function TryOnStudio() {
   const garmentInputRef = useRef<HTMLInputElement>(null);
 
   const selectCatalogueProduct = (prod: ProductItem) => {
+    if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
     setSelectedProduct(prod);
     setGarmentFile(null);
     setGarmentPreview(prod.images[0]?.url || null);
     if (prod.category_slug && CATEGORIES.some((c) => c.id === prod.category_slug)) {
       setCategory(prod.category_slug as Category);
     }
+    if (status === "failed") setStatus("idle");
     setError(null);
   };
 
@@ -106,21 +108,25 @@ export default function TryOnStudio() {
 
   const handlePersonSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
     setPersonFile(file);
     setPersonPreview(URL.createObjectURL(file));
+    if (status === "failed") setStatus("idle");
     setError(null);
   };
 
   const handleUseSamplePortrait = async () => {
     try {
       const res = await fetch("/images/model-portrait.png");
+      if (!res.ok) throw new Error("Sample portrait unavailable");
       const blob = await res.blob();
       const file = new File([blob], "sample-portrait.png", { type: "image/png" });
       if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
       setPersonFile(file);
       setPersonPreview(URL.createObjectURL(file));
+      if (status === "failed") setStatus("idle");
       setError(null);
     } catch {
       setError("Could not load sample portrait.");
@@ -129,11 +135,13 @@ export default function TryOnStudio() {
 
   const handleGarmentSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
     setSelectedProduct(null);
     setGarmentFile(file);
     setGarmentPreview(URL.createObjectURL(file));
+    if (status === "failed") setStatus("idle");
     setError(null);
   };
 
@@ -288,7 +296,7 @@ export default function TryOnStudio() {
     Boolean(personFile) &&
     Boolean(garmentFile || selectedProduct) &&
     consentAccepted &&
-    status === "idle";
+    (status === "idle" || status === "failed");
 
   return (
     <div className="space-y-8">
@@ -545,8 +553,11 @@ export default function TryOnStudio() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
+                    if (personInputRef.current) personInputRef.current.value = "";
                     setPersonFile(null);
                     setPersonPreview(null);
+                    if (status === "failed") setStatus("idle");
                   }}
                   className="text-muted-foreground hover:text-destructive"
                   aria-label="Remove portrait"
@@ -608,9 +619,12 @@ export default function TryOnStudio() {
               <button
                 type="button"
                 onClick={() => {
+                  if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
+                  if (garmentInputRef.current) garmentInputRef.current.value = "";
                   setGarmentFile(null);
                   setSelectedProduct(null);
                   setGarmentPreview(null);
+                  if (status === "failed") setStatus("idle");
                 }}
                 className="text-muted-foreground hover:text-destructive"
                 aria-label="Remove garment"
@@ -804,23 +818,21 @@ export default function TryOnStudio() {
                   ))}
                 </div>
 
-                {generationTimeMs && (
+                {typeof generationTimeMs === "number" && generationTimeMs > 0 && (
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
                     Synthesized in {(generationTimeMs / 1000).toFixed(1)}s · {resolution}
                     {resultModelName ? ` · ${resultModelName}` : ""}
                   </p>
                 )}
 
-                <a
-                  href={resultUrl}
-                  download="vestiai-fitting.jpg"
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => downloadImageFile(resultUrl, "vestiai-fitting.jpg")}
                   className="flex w-full items-center justify-center gap-2 border border-primary bg-primary py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent"
                 >
                   <Download className="h-4 w-4" strokeWidth={1.5} />
                   <span>Download Portrait</span>
-                </a>
+                </button>
               </div>
             ) : status === "uploading" || status === "queued" || status === "processing" ? (
               <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/50 p-8 text-center">
@@ -875,7 +887,11 @@ export default function TryOnStudio() {
                     : "border border-border bg-muted text-muted-foreground cursor-not-allowed"
                 }`}
               >
-                {status === "idle" ? "Generate Fitting Preview" : statusMessage}
+                {status === "idle"
+                  ? "Generate Fitting Preview"
+                  : status === "failed"
+                  ? "Retry Fitting Preview"
+                  : statusMessage}
               </button>
             </div>
           )}

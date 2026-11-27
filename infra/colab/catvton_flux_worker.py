@@ -8,6 +8,7 @@ and full bfloat16 precision on >= 22 GB L4 / A100 / RTX 4090 GPUs.
 import gc
 import hmac
 import os
+import sys
 import threading
 import time
 from io import BytesIO
@@ -15,7 +16,9 @@ from io import BytesIO
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import cv2
+import diffusers.models.model_loading_utils
 import diffusers.models.modeling_utils
+import diffusers.pipelines.pipeline_utils
 import numpy as np
 import torch
 import transformers.modeling_utils
@@ -28,9 +31,15 @@ from torchvision import transforms
 from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
 from transformers import CLIPTextModel, T5EncoderModel
 
-transformers.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
-if hasattr(diffusers.models.modeling_utils, "caching_allocator_warmup"):
-    diffusers.models.modeling_utils.caching_allocator_warmup = lambda *args, **kwargs: None
+_noop_warmup = lambda *args, **kwargs: None  # noqa: E731
+transformers.modeling_utils.caching_allocator_warmup = _noop_warmup
+if hasattr(transformers.modeling_utils, "_caching_allocator_warmup"):
+    transformers.modeling_utils._caching_allocator_warmup = _noop_warmup
+diffusers.models.model_loading_utils._caching_allocator_warmup = _noop_warmup
+if hasattr(diffusers.models.modeling_utils, "_caching_allocator_warmup"):
+    diffusers.models.modeling_utils._caching_allocator_warmup = _noop_warmup
+if hasattr(diffusers.pipelines.pipeline_utils, "_caching_allocator_warmup"):
+    diffusers.pipelines.pipeline_utils._caching_allocator_warmup = _noop_warmup
 
 WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
 HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
@@ -56,9 +65,21 @@ _embed_cache: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
 
 
 def _clear_cuda() -> None:
+    sys.last_traceback = sys.last_value = sys.last_type = None
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def _ensure_free_vram(min_gb: float, phase: str) -> None:
+    if not torch.cuda.is_available():
+        return
+    free_gb = torch.cuda.mem_get_info()[0] / 1e9
+    if free_gb < min_gb:
+        raise RuntimeError(
+            f"Only {free_gb:.1f} GiB GPU VRAM is free before {phase}. "
+            "Restart your GPU worker session and try again."
+        )
 
 
 def _get_vram_gb() -> float:
@@ -86,6 +107,7 @@ def _build_prompt(desc: str) -> str:
 
 def _encode_prompts_on_gpu(prompts: list[str]) -> None:
     _clear_cuda()
+    _ensure_free_vram(7.5, "prompt encoding")
     t5_bnb = TransformersBitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
@@ -135,6 +157,8 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
 def _load_denoiser_pipe(quantized: bool, vram_gb: float):
     global _model_label
     _clear_cuda()
+    if quantized:
+        _ensure_free_vram(8.5, "4-bit CatVTON-Flux loading")
     dtype = torch.float16 if quantized else torch.bfloat16
     transformer_repo = (
         "yachty66/4-bit-quantized-catvton-flux"

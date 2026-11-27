@@ -6,7 +6,7 @@ import { ArrowUpRight, Download, Trash2 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { CompareSlider } from "@/components/CompareSlider";
-import { api, TryOnJobItem, UserProfile } from "@/lib/api";
+import { api, downloadImageFile, TryOnJobItem, UserProfile } from "@/lib/api";
 
 export default function DashboardPage() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -143,16 +143,16 @@ export default function DashboardPage() {
                   <span className="font-mono text-[11px] uppercase text-muted-foreground">
                     {activeJob.category} · {activeJob.resolution}
                   </span>
-                  <a
-                    href={activeJob.result.result_url}
-                    download={`vestiai-${activeJob.id}.jpg`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 border border-primary bg-primary px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadImageFile(activeJob.result!.result_url!, `vestiai-${activeJob.id}.jpg`)
+                    }
+                    className="inline-flex items-center gap-1.5 border border-primary bg-primary px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground hover:bg-accent hover:border-accent"
                   >
                     <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             )}
@@ -198,16 +198,16 @@ export default function DashboardPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       {job.result?.result_url && (
-                        <a
-                          href={job.result.result_url}
-                          download={`vestiai-${job.id}.jpg`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadImageFile(job.result!.result_url!, `vestiai-${job.id}.jpg`)
+                          }
                           className="p-1.5 text-muted-foreground hover:text-foreground"
                           aria-label="Download"
                         >
                           <Download className="h-4 w-4" strokeWidth={1.5} />
-                        </a>
+                        </button>
                       )}
                       <button
                         type="button"

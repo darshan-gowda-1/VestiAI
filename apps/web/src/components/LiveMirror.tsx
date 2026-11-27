@@ -12,7 +12,7 @@ import {
   Upload,
   Zap,
 } from "lucide-react";
-import { api, ProductItem, SystemStatus } from "@/lib/api";
+import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
 
 type RealtimeModelId = "lucy-2.6" | "lucy-vton-3.6";
@@ -320,14 +320,20 @@ export default function LiveMirror() {
     setPrompt(nextPrompt);
 
     if (decartMode && connected && prod.images[0]?.url) {
-      const res = await fetch(prod.images[0].url);
-      const blob = await res.blob();
-      await applyDecartUpdate(nextPrompt, blob);
+      try {
+        const res = await fetch(prod.images[0].url);
+        if (!res.ok) throw new Error("Failed to load garment reference image");
+        const blob = await res.blob();
+        await applyDecartUpdate(nextPrompt, blob);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Unable to update live garment reference");
+      }
     }
   };
 
   const handleCustomGarmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (customGarmentPreview) URL.revokeObjectURL(customGarmentPreview);
     setSelectedProduct(null);
@@ -491,16 +497,14 @@ export default function LiveMirror() {
                     <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
                     <span>Return to Camera</span>
                   </button>
-                  <a
-                    href={fittedResultUrl}
-                    download="vestiai-mirror-fitting.jpg"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
+                  <button
+                    type="button"
+                    onClick={() => downloadImageFile(fittedResultUrl, "vestiai-mirror-fitting.jpg")}
+                    className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground hover:bg-accent hover:border-accent"
                   >
                     <Download className="h-3 w-3" strokeWidth={1.5} />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </>
               ) : (
                 <>
@@ -537,7 +541,7 @@ export default function LiveMirror() {
                 beforeLabel="CAPTURED"
                 afterLabel="FITTED"
               />
-              {generationTimeMs && (
+              {typeof generationTimeMs === "number" && generationTimeMs > 0 && (
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
                   Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via free Open VTON
                 </p>

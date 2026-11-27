@@ -73,7 +73,9 @@ async def _handle_upload(
     current_user: User,
     db: AsyncSession,
 ) -> dict:
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
+    raw_ct = (file.content_type or "").split(";")[0].strip().lower()
+    normalized_ct = "image/jpeg" if raw_ct == "image/jpg" else raw_ct
+    if normalized_ct not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported format {file.content_type}. Allowed: JPEG, PNG, WebP",

@@ -115,9 +115,13 @@ async def create_realtime_token(
             detail="Cannot create a client token from a client token (403). Use a server master DECART_API_KEY.",
         )
     if response.status_code == 422:
+        try:
+            detail = response.json().get("detail", "Decart token validation error")
+        except ValueError:
+            detail = response.text[:240] or "Decart token validation error"
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=response.json().get("detail", "Decart token validation error"),
+            detail=detail,
         )
     if response.status_code != 200:
         logger.error("Decart token creation failed (%d): %s", response.status_code, response.text[:300])
@@ -126,7 +130,13 @@ async def create_realtime_token(
             detail=f"Decart Client API returned status {response.status_code}",
         )
 
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Decart Client API returned invalid JSON response",
+        ) from exc
     return ClientTokenResponse(
         apiKey=data["apiKey"],
         expiresAt=data["expiresAt"],
