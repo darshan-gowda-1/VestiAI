@@ -3,6 +3,7 @@ VestiAI AI Provider - External GPU Worker Bridge (Google Colab / Kaggle / RunPod
 Connects VestiAI to an external CUDA server running gpu_worker_server.py (e.g. FASHN VTON v1.5)
 exposed via Cloudflare Tunnel, ngrok, or private LAN/cloud HTTPS URL.
 """
+import asyncio
 import ipaddress
 import json
 import logging
@@ -86,6 +87,11 @@ def format_remote_gpu_error(status_code: int, body_text: str, content_type: str 
         return (
             "External GPU worker rejected X-Worker-Token (401 Unauthorized). "
             "Copy BOTH the Tunnel URL and Worker Token from the same active Colab run."
+        )
+    if status_code == 524:
+        return (
+            "External GPU worker timed out behind Cloudflare (>100s, HTTP 524). "
+            "Recopy the latest Colab worker cell (which uses async polling) and reconnect in Studio."
         )
     if status_code == 530 or (status_code in (502, 504) and _looks_like_html(body_text, content_type)):
         return (
@@ -179,7 +185,7 @@ class RemoteGPUProvider(VirtualTryOnProvider):
             "resolution": resolution,
             "garment_photo_type": "flat-lay",
             "garment_description": (garment_description or f"{category} garment")[:240],
-            "num_timesteps": "28" if resolution == "720p" else "22",
+            "num_timesteps": "24" if resolution == "720p" else "18",
         }
 
         start_time = time.monotonic()
@@ -191,11 +197,46 @@ class RemoteGPUProvider(VirtualTryOnProvider):
                 resolution,
             )
             response = await client.post(
-                f"{self.base_url}/tryon",
+                f"{self.base_url}/tryon/async",
                 headers=headers,
                 files=files,
                 data=form_data,
             )
+            if response.status_code == 404:
+                response = await client.post(
+                    f"{self.base_url}/tryon",
+                    headers=headers,
+                    files=files,
+                    data=form_data,
+                )
+            elif response.status_code in (200, 202):
+                content_type = (response.headers.get("content-type") or "").lower()
+                if "application/json" in content_type or not content_type.startswith("image/"):
+                    job_payload = response.json()
+                    job_id = job_payload.get("job_id")
+                    if not job_id:
+                        raise RuntimeError("External GPU worker /tryon/async did not return a job_id")
+                    while True:
+                        if time.monotonic() - start_time > self.timeout_seconds:
+                            raise RuntimeError(
+                                f"External GPU worker timed out after {int(self.timeout_seconds)}s waiting for job {job_id}"
+                            )
+                        await asyncio.sleep(2.5)
+                        poll_res = await client.get(
+                            f"{self.base_url}/tryon/status/{job_id}",
+                            headers=headers,
+                        )
+                        if poll_res.status_code != 200:
+                            response = poll_res
+                            break
+                        poll_ct = (poll_res.headers.get("content-type") or "").lower()
+                        if poll_ct.startswith("image/"):
+                            response = poll_res
+                            break
+                        poll_data = poll_res.json()
+                        if poll_data.get("status") not in ("queued", "processing"):
+                            response = poll_res
+                            break
 
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
 

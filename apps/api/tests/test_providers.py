@@ -245,6 +245,14 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
     async def mock_post(self, url, headers=None, files=None, data=None, **kwargs):
         assert headers is not None
         assert data is not None
+        if url.endswith("/tryon/async"):
+            class NotFoundResp:
+                status_code = 404
+                content = b""
+                headers = {}
+                text = "Not Found"
+
+            return NotFoundResp()
         assert url == "https://abc.trycloudflare.com/tryon"
         assert headers["X-Worker-Token"] == "tok_123"
         assert data["category"] == "jacket"
@@ -264,6 +272,61 @@ async def test_remote_gpu_provider_posts_tryon(monkeypatch):
     assert res.provider_name == "remote_gpu"
     assert res.model_name == "colab:fashn-vton-1.5"
     assert res.cost_usd == 0.0
+
+
+@pytest.mark.asyncio
+async def test_remote_gpu_provider_async_polling(monkeypatch):
+    """Verify RemoteGPUProvider uses /tryon/async + /tryon/status/{job_id} polling to avoid 524 timeouts."""
+    import httpx
+
+    provider = RemoteGPUProvider("https://abc.trycloudflare.com", token="tok_123")
+    sample_out = _make_sample_jpeg((60, 80, 100), size=(768, 1024))
+    poll_calls = 0
+
+    class AsyncStartResp:
+        status_code = 202
+        headers = {"content-type": "application/json"}
+        text = '{"job_id":"job_99"}'
+
+        def json(self):
+            return {"job_id": "job_99"}
+
+    class PollPendingResp:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+        text = '{"status":"processing"}'
+
+        def json(self):
+            return {"status": "processing"}
+
+    class PollDoneResp:
+        status_code = 200
+        content = sample_out
+        headers = {"content-type": "image/jpeg", "X-Model-Name": "catvton-flux-4bit"}
+        text = ""
+
+    async def mock_post(self, url, headers=None, files=None, data=None, **kwargs):
+        assert url == "https://abc.trycloudflare.com/tryon/async"
+        return AsyncStartResp()
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        nonlocal poll_calls
+        assert url == "https://abc.trycloudflare.com/tryon/status/job_99"
+        poll_calls += 1
+        return PollPendingResp() if poll_calls == 1 else PollDoneResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+    monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
+
+    res = await provider.generate_tryon(
+        person_image=_make_sample_jpeg(),
+        garment_image=_make_sample_jpeg(),
+        prompt="Wear blazer",
+        resolution="720p",
+        category="jacket",
+    )
+    assert poll_calls == 2
+    assert res.model_name == "colab:catvton-flux-4bit"
 
 
 def test_is_remote_gpu_fallback_allowed() -> None:
