@@ -406,7 +406,7 @@ export default function TryOnStudio() {
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
                     infra/colab/colab_catvton_flux_cell.py
                   </code>{" "}
-                  into 1 Colab cell (4-bit on T4 15GB or BF16 on L4/A100; requires gated HF_TOKEN).
+                  into 1 Colab cell (4-bit on T4 15GB or BF16 on L4/A100; zero HF token required).
                 </li>
                 <li>
                   • <strong className="text-foreground">FASHN VTON v1.5 (Fast Ungated)</strong>: upload{" "}

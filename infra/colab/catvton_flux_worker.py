@@ -26,6 +26,7 @@ from transformers import T5EncoderModel
 
 WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
 HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
+BASE_FLUX_REPO = os.environ.get("CATVTON_BASE_REPO", "Freepik/flux.1-lite-8B").strip()
 FORCE_QUANTIZED = os.environ.get("CATVTON_FLUX_QUANTIZE", "auto").lower().strip()
 
 app = FastAPI(title="VestiAI CatVTON-Flux GPU Worker", version="1.1.0")
@@ -79,14 +80,14 @@ def _load_models():
                 bnb_4bit_compute_dtype=torch.float16,
             )
             text_encoder_2 = T5EncoderModel.from_pretrained(
-                "black-forest-labs/FLUX.1-dev",
+                BASE_FLUX_REPO,
                 subfolder="text_encoder_2",
                 quantization_config=t5_bnb,
                 torch_dtype=torch.float16,
                 token=HF_TOKEN,
             )
             pipe = FluxFillPipeline.from_pretrained(
-                "black-forest-labs/FLUX.1-dev",
+                BASE_FLUX_REPO,
                 transformer=transformer,
                 text_encoder_2=text_encoder_2,
                 torch_dtype=torch.float16,
@@ -95,7 +96,7 @@ def _load_models():
             pipe.enable_model_cpu_offload()
         else:
             pipe = FluxFillPipeline.from_pretrained(
-                "black-forest-labs/FLUX.1-dev",
+                BASE_FLUX_REPO,
                 transformer=transformer,
                 torch_dtype=torch.bfloat16,
                 token=HF_TOKEN,

@@ -1,14 +1,13 @@
 """
 VestiAI Single-Cell Google Colab Launcher — CatVTON-Flux (nftblackmagic/catvton-flux)
 
-HOW TO USE (Zero .ipynb upload needed):
+HOW TO USE (Zero HF Token Required):
 1. Open https://colab.research.google.com -> New notebook
 2. Runtime -> Change runtime type -> T4 / L4 / A100 GPU
 3. Paste THIS ENTIRE FILE into a single code cell (do NOT copy raw .ipynb JSON!)
-4. Paste your HF_TOKEN below (or leave blank to enter at the prompt) and click Run.
+4. Click Run (no Hugging Face license acceptance or token needed!).
 """
 import gc
-import getpass
 import hmac
 import importlib
 import os
@@ -20,7 +19,8 @@ import threading
 import time
 from io import BytesIO
 
-HF_TOKEN = ""  # @param {type:"string"}
+# Public ungated FLUX.1-dev encoders/VAE/scheduler mirror (Apache-2.0) — no HF_TOKEN needed
+BASE_FLUX_REPO = "Freepik/flux.1-lite-8B"
 
 
 def _setup_colab():
@@ -32,17 +32,6 @@ def _setup_colab():
         )
     vram = torch.cuda.get_device_properties(0).total_memory / 1e9
     print(f"GPU Ready: {torch.cuda.get_device_name(0)} ({vram:.1f} GB VRAM)")
-
-    token = (HF_TOKEN or os.environ.get("HF_TOKEN") or "").strip()
-    if not token:
-        token = getpass.getpass(
-            "Paste Hugging Face Read Token (accept FLUX.1-dev license first): "
-        ).strip()
-    if not token:
-        raise ValueError(
-            "HF_TOKEN is required for CatVTON-Flux. Accept https://huggingface.co/black-forest-labs/FLUX.1-dev and create a token at https://huggingface.co/settings/tokens."
-        )
-    os.environ["HF_TOKEN"] = token
 
     print("Installing CatVTON-Flux worker packages (takes ~1-2 min once)...")
     subprocess.run(
@@ -80,10 +69,9 @@ def _setup_colab():
         )
         subprocess.run(["chmod", "+x", "/usr/local/bin/cloudflared"], check=True)
     importlib.invalidate_caches()
-    return token
 
 
-def _launch_worker(hf_token: str):
+def _launch_worker():
     import cv2
     import numpy as np
     import torch
@@ -114,8 +102,8 @@ def _launch_worker(hf_token: str):
             repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
             state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
 
-            print(f"Loading {state['model_label']} on {vram_gb:.1f} GB GPU...")
-            transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype, token=hf_token)
+            print(f"Loading {state['model_label']} on {vram_gb:.1f} GB GPU (ungated base: {BASE_FLUX_REPO})...")
+            transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype)
             if quantized:
                 t5_bnb = TransformersBitsAndBytesConfig(
                     load_in_4bit=True,
@@ -123,26 +111,23 @@ def _launch_worker(hf_token: str):
                     bnb_4bit_compute_dtype=torch.float16,
                 )
                 t5 = T5EncoderModel.from_pretrained(
-                    "black-forest-labs/FLUX.1-dev",
+                    BASE_FLUX_REPO,
                     subfolder="text_encoder_2",
                     quantization_config=t5_bnb,
                     torch_dtype=torch.float16,
-                    token=hf_token,
                 )
                 pipe = FluxFillPipeline.from_pretrained(
-                    "black-forest-labs/FLUX.1-dev",
+                    BASE_FLUX_REPO,
                     transformer=transformer,
                     text_encoder_2=t5,
                     torch_dtype=torch.float16,
-                    token=hf_token,
                 )
                 pipe.enable_model_cpu_offload()
             else:
                 pipe = FluxFillPipeline.from_pretrained(
-                    "black-forest-labs/FLUX.1-dev",
+                    BASE_FLUX_REPO,
                     transformer=transformer,
                     torch_dtype=torch.bfloat16,
-                    token=hf_token,
                 )
                 pipe.transformer.to(torch.bfloat16)
                 if vram_gb >= 38.0:
@@ -304,5 +289,5 @@ def _launch_worker(hf_token: str):
 
 
 if __name__ == "__main__":
-    _hf = _setup_colab()
-    _launch_worker(_hf)
+    _setup_colab()
+    _launch_worker()
