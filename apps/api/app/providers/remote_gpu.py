@@ -153,7 +153,7 @@ class RemoteGPUProvider(VirtualTryOnProvider):
         base_url: str,
         token: str = "",
         model_label: str = "fashn-vton-1.5",
-        timeout_seconds: float = 360.0,
+        timeout_seconds: float = 720.0,
     ):
         self.base_url = validate_remote_gpu_url(base_url)
         self.token = clean_worker_token(token)
@@ -185,7 +185,7 @@ class RemoteGPUProvider(VirtualTryOnProvider):
             "resolution": resolution,
             "garment_photo_type": "flat-lay",
             "garment_description": (garment_description or f"{category} garment")[:240],
-            "num_timesteps": "24" if resolution == "720p" else "18",
+            "num_timesteps": "18" if resolution == "720p" else "14",
         }
 
         start_time = time.monotonic()

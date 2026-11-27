@@ -370,7 +370,7 @@ def _execute_tryon_bytes(
     vram_gb = _get_vram_gb()
     quantized = _use_4bit(vram_gb)
     size = (768, 1024) if (resolution == "720p" and vram_gb >= 20.0) else (576, 768)
-    steps = max(16, min(num_timesteps, 50))
+    steps = max(12, min(num_timesteps, 50))
 
     person_canvas, crop_box = _pad_to_canvas(raw_person, size, fill=(255, 255, 255))
     garment_canvas, _ = _pad_to_canvas(raw_garment, size, fill=(255, 255, 255))
@@ -440,7 +440,7 @@ def run_tryon(
     category: str = Form("jacket"),
     resolution: str = Form("720p"),
     garment_description: str = Form(""),
-    num_timesteps: int = Form(24),
+    num_timesteps: int = Form(18),
     guidance_scale: float = Form(30.0),
     seed: int = Form(42),
 ):
@@ -477,7 +477,7 @@ def start_tryon_async(
     category: str = Form("jacket"),
     resolution: str = Form("720p"),
     garment_description: str = Form(""),
-    num_timesteps: int = Form(24),
+    num_timesteps: int = Form(18),
     guidance_scale: float = Form(30.0),
     seed: int = Form(42),
 ):

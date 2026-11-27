@@ -416,7 +416,7 @@ def _launch_worker():
                         width=size[0] * 2,
                         image=inp,
                         mask_image=ext_m,
-                        num_inference_steps=max(16, min(num_timesteps, 50)),
+                        num_inference_steps=max(12, min(num_timesteps, 50)),
                         generator=gen,
                         guidance_scale=guidance_scale,
                         **pipe_kwargs,
@@ -444,7 +444,7 @@ def _launch_worker():
         category: str = Form("jacket"),
         resolution: str = Form("720p"),
         garment_description: str = Form(""),
-        num_timesteps: int = Form(24),
+        num_timesteps: int = Form(18),
         guidance_scale: float = Form(30.0),
         seed: int = Form(42),
     ):
@@ -477,7 +477,7 @@ def _launch_worker():
         category: str = Form("jacket"),
         resolution: str = Form("720p"),
         garment_description: str = Form(""),
-        num_timesteps: int = Form(24),
+        num_timesteps: int = Form(18),
         guidance_scale: float = Form(30.0),
         seed: int = Form(42),
     ):

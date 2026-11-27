@@ -283,7 +283,7 @@ class ApiClient {
       jobId: string,
       onUpdate?: (job: TryOnJobItem) => void,
       intervalMs = 2000,
-      timeoutMs = 360000
+      timeoutMs = 720000
     ): Promise<TryOnJobItem> => {
       const startTime = Date.now();
       while (Date.now() - startTime < timeoutMs) {
