@@ -388,7 +388,7 @@ class FreeVTONProvider(VirtualTryOnProvider):
         garment_description: str,
     ) -> tuple[bytes, str]:
         """Execute upload -> inference -> SSE -> result download on a single Gradio Space."""
-        timeout_val = float(self.timeout_override or space.timeout_seconds)
+        timeout_val = self.timeout_override if self.timeout_override is not None else space.timeout_seconds
         headers = self._auth_headers()
         p_obj, g_obj = await self._upload_pair(space, person_jpeg, garment_jpeg, headers, timeout_val)
 

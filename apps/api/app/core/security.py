@@ -3,7 +3,7 @@ VestiAI Core Security - Password Hashing & JWT Management
 """
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
-from jose import jwt, JWTError
+from jose import jwt, JWTError  # type: ignore
 from passlib.context import CryptContext
 
 from app.core.config import settings

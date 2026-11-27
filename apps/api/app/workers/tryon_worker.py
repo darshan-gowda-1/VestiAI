@@ -82,7 +82,7 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                 raise ValueError("Either a garment image or catalogue product must be provided")
 
             # 3. Build controlled server-side edit prompt & concise VTON garment descriptor
-            parts = [str(part) for part in (product_desc, garment_note) if part]
+            parts = [part for part in (product_desc, garment_note) if part]
             combined_note = " ".join(parts) if parts else None
             prompt = build_prompt(job.category, combined_note)
             garment_desc = build_garment_description(

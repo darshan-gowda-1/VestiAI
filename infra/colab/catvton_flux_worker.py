@@ -13,7 +13,8 @@ import threading
 import time
 from io import BytesIO
 
-os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True,garbage_collection_threshold:0.9")
+os.environ["PYTORCH_NO_CUDA_MEMORY_CACHING"] = "0"  # keep caching, but we noop the warmup below
 
 import cv2
 import diffusers.models.model_loading_utils
@@ -42,6 +43,9 @@ transformers.modeling_utils._caching_allocator_warmup = _noop_warmup
 diffusers.models.model_loading_utils._caching_allocator_warmup = _noop_warmup
 diffusers.models.modeling_utils._caching_allocator_warmup = _noop_warmup
 diffusers.pipelines.pipeline_utils._caching_allocator_warmup = _noop_warmup
+# Also patch at the torch.cuda level to prevent any future warmup calls
+if hasattr(torch.cuda, "caching_allocator_warmup"):
+    torch.cuda.caching_allocator_warmup = _noop_warmup
 
 WORKER_TOKEN = os.environ.get("VESTIAI_WORKER_TOKEN", "").strip()
 HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
@@ -79,6 +83,9 @@ def _clear_cuda() -> None:
 def _ensure_free_vram(min_gb: float, phase: str) -> None:
     if not torch.cuda.is_available():
         return
+    # Aggressively free cached memory before checking
+    torch.cuda.empty_cache()
+    gc.collect()
     free_bytes = torch.cuda.mem_get_info()[0]
     reusable_bytes = max(0, torch.cuda.memory_reserved() - torch.cuda.memory_allocated())
     free_gb = (free_bytes + reusable_bytes) / 1e9
@@ -113,7 +120,7 @@ def _build_prompt(desc: str) -> str:
 
 def _encode_prompts_on_gpu(prompts: list[str]) -> None:
     _clear_cuda()
-    _ensure_free_vram(7.5, "prompt encoding")
+    _ensure_free_vram(5.0, "prompt encoding")
     t5_bnb = TransformersBitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
@@ -170,7 +177,7 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
     global _model_label
     _clear_cuda()
     if quantized:
-        _ensure_free_vram(7.5, "4-bit CatVTON-Flux loading")
+        _ensure_free_vram(5.0, "4-bit CatVTON-Flux loading")
     dtype = torch.float16 if quantized else torch.bfloat16
     transformer_repo = (
         "yachty66/4-bit-quantized-catvton-flux"
@@ -250,7 +257,7 @@ def _pad_to_canvas(img: Image.Image, target_size: tuple[int, int], fill=(255, 25
     tw, th = target_size
     ow, oh = img.size
     scale = min(tw / ow, th / oh)
-    nw, nh = max(1, int(round(ow * scale))), max(1, int(round(oh * scale)))
+    nw, nh = max(1, round(ow * scale)), max(1, round(oh * scale))
     resized = img.resize((nw, nh), Image.Resampling.LANCZOS)
     canvas = Image.new("RGB", (tw, th), fill)
     px = (tw - nw) // 2

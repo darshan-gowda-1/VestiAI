@@ -9,6 +9,7 @@ import threading
 import time
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import torch
 import uvicorn
@@ -71,20 +72,22 @@ def health(x_worker_token: str = Header(default="")):
     }
 
 
-@app.post("/tryon", dependencies=[Depends(verify_token)])
-def run_tryon(
-    person_image: UploadFile = File(...),
-    garment_image: UploadFile = File(...),
-    category: str = Form("jacket"),
-    resolution: str = Form("720p"),
-    garment_photo_type: str = Form("flat-lay"),
-    num_timesteps: int = Form(32),
-    guidance_scale: float = Form(1.5),
-    seed: int = Form(42),
-):
-    _p_opened = Image.open(BytesIO(person_image.file.read()))
+_jobs: dict[str, dict[str, Any]] = {}
+
+
+def _execute_tryon(
+    person_bytes: bytes,
+    garment_bytes: bytes,
+    category: str,
+    resolution: str,
+    garment_photo_type: str,
+    num_timesteps: int,
+    guidance_scale: float,
+    seed: int,
+) -> tuple[bytes, int]:
+    _p_opened = Image.open(BytesIO(person_bytes))
     person_pil = (ImageOps.exif_transpose(_p_opened) or _p_opened).convert("RGB")
-    _g_opened = Image.open(BytesIO(garment_image.file.read()))
+    _g_opened = Image.open(BytesIO(garment_bytes))
     garment_pil = (ImageOps.exif_transpose(_g_opened) or _g_opened).convert("RGB")
     fashn_cat = _map_category(category)
     photo_type = garment_photo_type if garment_photo_type in ("model", "flat-lay") else "flat-lay"
@@ -113,12 +116,109 @@ def run_tryon(
 
     buf = BytesIO()
     out_img.save(buf, format="JPEG", quality=95, subsampling=0)
+    return buf.getvalue(), elapsed_ms
+
+
+@app.post("/tryon", dependencies=[Depends(verify_token)])
+def run_tryon(
+    person_image: UploadFile = File(...),
+    garment_image: UploadFile = File(...),
+    category: str = Form("jacket"),
+    resolution: str = Form("720p"),
+    garment_photo_type: str = Form("flat-lay"),
+    num_timesteps: int = Form(32),
+    guidance_scale: float = Form(1.5),
+    seed: int = Form(42),
+):
+    try:
+        jpeg_bytes, elapsed_ms = _execute_tryon(
+            person_image.file.read(),
+            garment_image.file.read(),
+            category,
+            resolution,
+            garment_photo_type,
+            num_timesteps,
+            guidance_scale,
+            seed,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
     return Response(
-        content=buf.getvalue(),
+        content=jpeg_bytes,
         media_type="image/jpeg",
         headers={
             "X-Model-Name": "fashn-vton-1.5",
             "X-Generation-Ms": str(elapsed_ms),
+        },
+    )
+
+
+@app.post("/tryon/async", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(verify_token)])
+def start_tryon_async(
+    person_image: UploadFile = File(...),
+    garment_image: UploadFile = File(...),
+    category: str = Form("jacket"),
+    resolution: str = Form("720p"),
+    garment_photo_type: str = Form("flat-lay"),
+    num_timesteps: int = Form(32),
+    guidance_scale: float = Form(1.5),
+    seed: int = Form(42),
+):
+    import uuid
+
+    p_bytes = person_image.file.read()
+    g_bytes = garment_image.file.read()
+    job_id = uuid.uuid4().hex[:24]
+    if len(_jobs) > 20:
+        for old_id in list(_jobs.keys())[:-10]:
+            _jobs.pop(old_id, None)
+    _jobs[job_id] = {"status": "processing"}
+
+    def _bg() -> None:
+        try:
+            jpeg_bytes, elapsed_ms = _execute_tryon(
+                p_bytes,
+                g_bytes,
+                category,
+                resolution,
+                garment_photo_type,
+                num_timesteps,
+                guidance_scale,
+                seed,
+            )
+            _jobs[job_id] = {
+                "status": "completed",
+                "data": jpeg_bytes,
+                "elapsed_ms": elapsed_ms,
+            }
+        except Exception as exc:
+            _jobs[job_id] = {"status": "failed", "detail": str(exc)}
+
+    threading.Thread(target=_bg, daemon=True).start()
+    return {"job_id": job_id, "status": "processing"}
+
+
+@app.get("/tryon/status/{job_id}", dependencies=[Depends(verify_token)])
+def tryon_status(job_id: str):
+    job = _jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    if job["status"] == "processing":
+        return {"job_id": job_id, "status": "processing"}
+    if job["status"] == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=job.get("detail") or "GPU generation failed",
+        )
+    return Response(
+        content=job["data"],
+        media_type="image/jpeg",
+        headers={
+            "X-Model-Name": "fashn-vton-1.5",
+            "X-Generation-Ms": str(job.get("elapsed_ms") or 0),
         },
     )
 

@@ -21,7 +21,9 @@ from io import BytesIO
 from typing import Any
 
 # Must be set before importing torch to reduce CUDA allocation fragmentation on 15GB T4
-os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True,garbage_collection_threshold:0.9")
+# Prevent multi-GB warmup allocations that OOM 15GB T4s
+os.environ["PYTORCH_NO_CUDA_MEMORY_CACHING"] = "0"  # keep caching, but we noop the warmup below
 
 BASE_FLUX_REPO = "Freepik/flux.1-lite-8B"
 DEFAULT_PROMPT_DESCS = (
@@ -138,6 +140,14 @@ def _launch_worker():
 
     _disable_caching_warmup()
 
+    # Also monkey-patch at the accelerate/torch level to prevent any future warmup calls
+    try:
+        import torch.cuda
+        if hasattr(torch.cuda, "caching_allocator_warmup"):
+            torch.cuda.caching_allocator_warmup = lambda *a, **kw: None  # noqa: E731
+    except Exception:
+        pass
+
     import builtins
 
     prev_stop = getattr(builtins, "_vestiai_stop_worker", None)
@@ -164,6 +174,9 @@ def _launch_worker():
     def ensure_free_vram(min_gb: float, phase: str):
         if not torch.cuda.is_available():
             return
+        # Aggressively free cached memory before checking
+        torch.cuda.empty_cache()
+        gc.collect()
         free_bytes = torch.cuda.mem_get_info()[0]
         reusable_bytes = max(0, torch.cuda.memory_reserved() - torch.cuda.memory_allocated())
         free_gb = (free_bytes + reusable_bytes) / 1e9
@@ -176,7 +189,7 @@ def _launch_worker():
     def encode_prompts_on_gpu(prompts: list[str]):
         """Load 4-bit T5 + CLIP onto empty GPU, compute CPU prompt embeddings, then completely free encoders."""
         clear_cuda()
-        ensure_free_vram(7.5, "prompt encoding")
+        ensure_free_vram(5.0, "prompt encoding")
         print(f"Pre-encoding {len(prompts)} prompt(s) in 4-bit (T5 freed afterwards to save VRAM)...")
         t5_bnb = TransformersBitsAndBytesConfig(
             load_in_4bit=True,
@@ -227,7 +240,7 @@ def _launch_worker():
     def load_denoiser_pipe(quantized: bool, vram_gb: float):
         clear_cuda()
         if quantized:
-            ensure_free_vram(7.5, "4-bit CatVTON-Flux loading")
+            ensure_free_vram(5.0, "4-bit CatVTON-Flux loading")
         dtype = torch.float16 if quantized else torch.bfloat16
         repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
         state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
@@ -316,7 +329,7 @@ def _launch_worker():
         tw, th = target_size
         ow, oh = img.size
         scale = min(tw / ow, th / oh)
-        nw, nh = max(1, int(round(ow * scale))), max(1, int(round(oh * scale)))
+        nw, nh = max(1, round(ow * scale)), max(1, round(oh * scale))
         canvas = Image.new("RGB", (tw, th), (255, 255, 255))
         px, py = (tw - nw) // 2, (th - nh) // 2
         canvas.paste(img.resize((nw, nh), Image.Resampling.LANCZOS), (px, py))
