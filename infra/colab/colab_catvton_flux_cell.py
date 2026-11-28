@@ -256,7 +256,29 @@ def _launch_worker():
                 text_encoder_2=None,
                 torch_dtype=torch.float16,
             )
-            pipe.vae.to("cuda")
+            # Run Flux VAE in float32 (~0.33 GiB) with dtype-bridging wrappers to prevent float16 NaN/black output
+            pipe.vae.to(device="cuda", dtype=torch.float32)
+            _orig_encode = pipe.vae.encode
+            _orig_decode = pipe.vae.decode
+
+            def _fp32_encode(x, *args, **kwargs):
+                orig_dtype = x.dtype if isinstance(x, torch.Tensor) else torch.float16
+                inp_x = x.to(dtype=torch.float32) if isinstance(x, torch.Tensor) else x
+                res = _orig_encode(inp_x, *args, **kwargs)
+                dist = getattr(res, "latent_dist", None) if hasattr(res, "latent_dist") else (res[0] if isinstance(res, tuple) and res else None)
+                if dist is not None:
+                    for attr in ("parameters", "mean", "logvar", "std", "var"):
+                        val = getattr(dist, attr, None)
+                        if isinstance(val, torch.Tensor):
+                            setattr(dist, attr, val.to(dtype=orig_dtype))
+                return res
+
+            def _fp32_decode(z, *args, **kwargs):
+                inp_z = z.to(dtype=torch.float32) if isinstance(z, torch.Tensor) else z
+                return _orig_decode(inp_z, *args, **kwargs)
+
+            pipe.vae.encode = _fp32_encode
+            pipe.vae.decode = _fp32_decode
         else:
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
@@ -427,11 +449,10 @@ def _launch_worker():
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
-        final_img = (
-            out_img.crop((size[0], 0, size[0] * 2, size[1]))
-            .crop(box)
-            .resize(raw_p.size, Image.Resampling.LANCZOS)
-        )
+        tryon_crop = out_img.crop((size[0], 0, size[0] * 2, size[1])).crop(box)
+        if np.asarray(tryon_crop).max() < 2:
+            raise RuntimeError("GPU VAE produced an all-black image (numerical overflow).")
+        final_img = tryon_crop.resize(raw_p.size, Image.Resampling.LANCZOS)
         final_img.thumbnail((720, 720) if resolution == "480p" else (1536, 1536), Image.Resampling.LANCZOS)
         buf = BytesIO()
         final_img.save(buf, format="JPEG", quality=95, subsampling=0)

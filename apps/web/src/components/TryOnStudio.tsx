@@ -102,9 +102,14 @@ export default function TryOnStudio() {
   useEffect(() => {
     return () => {
       if (personPreview?.startsWith("blob:")) URL.revokeObjectURL(personPreview);
+    };
+  }, [personPreview]);
+
+  useEffect(() => {
+    return () => {
       if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
     };
-  }, [personPreview, garmentPreview]);
+  }, [garmentPreview]);
 
   const handlePersonSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
