@@ -10,11 +10,14 @@ HOW TO USE (Zero HF Token Required — Memory-Safe for Free Colab T4 15GB):
 import gc
 import hmac
 import importlib
+import linecache
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from io import BytesIO
@@ -59,14 +62,20 @@ def _setup_colab():
         sys.executable,
         "-c",
         (
-            "import diffusers, transformers, accelerate, peft, bitsandbytes, "
+            "import torch, diffusers, transformers, accelerate, peft, bitsandbytes, "
             "fashn_human_parser, fastapi, uvicorn, multipart, cv2, sentencepiece; "
             "from diffusers import FluxFillPipeline, FluxTransformer2DModel; "
-            "from peft import PeftConfig"
+            "from peft import PeftConfig; "
+            "from transformers import CLIPTextConfig, CLIPTextModel, T5Config, T5EncoderModel; "
+            "CLIPTextModel(CLIPTextConfig(vocab_size=64, hidden_size=32, intermediate_size=64, "
+            "num_hidden_layers=1, num_attention_heads=2, max_position_embeddings=16))"
+            "(input_ids=torch.tensor([[1, 2]])); "
+            "T5EncoderModel(T5Config(vocab_size=64, d_model=32, d_kv=16, d_ff=64, num_layers=1, num_heads=2))"
+            "(input_ids=torch.tensor([[1, 2]]))"
         ),
     ]
     if subprocess.run(check_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-        print("Installing CatVTON-Flux worker packages (pinned stable versions, takes ~1-2 min)...")
+        print("Installing CatVTON-Flux worker packages (takes ~1-2 min)...")
         subprocess.run(
             [
                 sys.executable,
@@ -74,11 +83,12 @@ def _setup_colab():
                 "pip",
                 "install",
                 "-q",
-                "diffusers>=0.31.0,<0.32.0",
-                "transformers>=4.46.0,<4.48.0",
-                "accelerate>=0.34.0,<1.1.0",
-                "peft>=0.13.0,<0.14.0",
-                "bitsandbytes>=0.43.3",
+                "-U",
+                "diffusers>=0.32.2",
+                "transformers>=4.48.0",
+                "accelerate>=1.0.0",
+                "peft>=0.14.0",
+                "bitsandbytes>=0.45.0",
                 "sentencepiece",
                 "protobuf",
                 "fashn-human-parser",
@@ -88,10 +98,29 @@ def _setup_colab():
             ],
             check=True,
         )
-        # Purge any pre-loaded older transformers/diffusers/peft modules in the notebook kernel
-        for _mod_name in list(sys.modules):
-            if _mod_name.startswith(("diffusers", "transformers", "peft", "accelerate")):
-                sys.modules.pop(_mod_name, None)
+        if subprocess.run(check_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            print("Repairing partially cached Hugging Face packages on disk...")
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "-q",
+                    "--force-reinstall",
+                    "--no-deps",
+                    "diffusers>=0.32.2",
+                    "transformers>=4.48.0",
+                    "accelerate>=1.0.0",
+                    "peft>=0.14.0",
+                ],
+                check=True,
+            )
+            subprocess.run(check_cmd, check=True)
+    # Purge any stale modules pre-loaded in this notebook kernel
+    for _mod_name in list(sys.modules):
+        if _mod_name.startswith(("diffusers", "transformers", "peft", "accelerate", "huggingface_hub")):
+            sys.modules.pop(_mod_name, None)
     cloudflared_bin = "/usr/local/bin/cloudflared" if os.access("/usr/local/bin", os.W_OK) else "/tmp/cloudflared"
     if not os.path.exists(cloudflared_bin):
         subprocess.run(
@@ -296,6 +325,7 @@ def _launch_worker():
                 text_encoder_2=None,
                 torch_dtype=torch.bfloat16,
             )
+            pipe.vae.to(device="cuda", dtype=torch.float32)
         else:
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
@@ -303,28 +333,31 @@ def _launch_worker():
                 torch_dtype=torch.bfloat16,
             )
             pipe.transformer.to(torch.bfloat16)
+            pipe.vae.to(dtype=torch.float32)
             if vram_gb >= 38.0:
                 pipe.to("cuda")
             else:
                 pipe.enable_model_cpu_offload()
 
-        # Run VAE on CUDA in float32 to prevent T4 GPU bfloat16/fp16 NaN underflow/overflow
-        vae_device = "cuda" if vram_gb < 38.0 else pipe.device
-        pipe.vae.to(device=vae_device, dtype=torch.float32)
+        # Run VAE in float32 with dtype-safe encode/decode wrappers to prevent T4 GPU NaN overflow
         pipe.vae.enable_slicing()
         pipe.vae.enable_tiling()
 
         _orig_vae_encode = pipe.vae.encode
+
         def _safe_vae_encode(x, *args, **kwargs):
             return _orig_vae_encode(x.to(dtype=pipe.vae.dtype), *args, **kwargs)
+
         pipe.vae.encode = _safe_vae_encode
 
         _orig_vae_decode = pipe.vae.decode
+
         def _safe_vae_decode(latents, *args, **kwargs):
             if torch.isnan(latents).any() or torch.isinf(latents).any():
                 print("[CatVTON-Flux] Warning: latents contained NaN/Inf, sanitizing before VAE decode...")
                 latents = torch.nan_to_num(latents, nan=0.0, posinf=1.0, neginf=-1.0)
             return _orig_vae_decode(latents.to(dtype=pipe.vae.dtype), *args, **kwargs)
+
         pipe.vae.decode = _safe_vae_decode
 
         return pipe
@@ -680,6 +713,102 @@ def _launch_worker():
         stop_current_worker()
 
 
+def _resolve_self_source() -> str | None:
+    """Recover the running cell/script source so the GPU worker executes in a clean Python subprocess."""
+    for candidate in (globals().get("__file__"), _launch_worker.__code__.co_filename):
+        if candidate and os.path.isfile(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    return fh.read()
+            except OSError:
+                pass
+    lines = linecache.getlines(_launch_worker.__code__.co_filename)
+    if lines:
+        return "".join(lines)
+    return None
+
+
+def _run_in_clean_subprocess():
+    import builtins
+
+    prev_stop = getattr(builtins, "_vestiai_stop_worker", None)
+    if callable(prev_stop):
+        try:
+            prev_stop()
+        except Exception:
+            pass
+
+    source = _resolve_self_source()
+    if not source:
+        _launch_worker()
+        return
+
+    worker_script = os.path.join(tempfile.gettempdir(), "vestiai_catvton_flux_worker.py")
+    with open(worker_script, "w", encoding="utf-8") as fh:
+        fh.write(source)
+
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    popen_kwargs: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "bufsize": 1,
+        "env": env,
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen([sys.executable, "-u", worker_script, "--worker"], **popen_kwargs)
+
+    killpg = getattr(os, "killpg", None)
+    getpgid = getattr(os, "getpgid", None)
+
+    def stop_subprocess():
+        try:
+            if proc.poll() is None:
+                if os.name == "posix" and killpg is not None and getpgid is not None:
+                    try:
+                        killpg(getpgid(proc.pid), signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    if os.name == "posix" and killpg is not None and getpgid is not None:
+                        try:
+                            killpg(getpgid(proc.pid), signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    else:
+                        proc.kill()
+        except Exception:
+            pass
+        try:
+            subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        except Exception:
+            pass
+
+    setattr(builtins, "_vestiai_stop_worker", stop_subprocess)
+
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+        exit_code = proc.wait()
+        if exit_code not in (0, -signal.SIGTERM, -signal.SIGINT):
+            raise RuntimeError(f"CatVTON-Flux worker subprocess exited with code {exit_code}.")
+    except KeyboardInterrupt:
+        print("\nStopping CatVTON-Flux GPU worker...")
+    finally:
+        stop_subprocess()
+
+
 if __name__ == "__main__":
-    _setup_colab()
-    _launch_worker()
+    if "--worker" in sys.argv:
+        _launch_worker()
+    else:
+        _setup_colab()
+        _run_in_clean_subprocess()

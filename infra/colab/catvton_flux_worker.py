@@ -219,6 +219,7 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
             torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         )
+        pipe.vae.to(device="cuda", dtype=torch.float32)
     else:
         pipe = FluxFillPipeline.from_pretrained(
             BASE_FLUX_REPO,
@@ -227,14 +228,12 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
             token=HF_TOKEN,
         )
         pipe.transformer.to(torch.bfloat16)
+        pipe.vae.to(dtype=torch.float32)
         if vram_gb >= 38.0:
             pipe.to("cuda")
         else:
             pipe.enable_model_cpu_offload()
 
-    # Run VAE on CUDA in float32 to prevent T4 GPU bfloat16/fp16 NaN underflow/overflow
-    vae_device = "cuda" if vram_gb < 38.0 else pipe.device
-    pipe.vae.to(device=vae_device, dtype=torch.float32)
     pipe.vae.enable_slicing()
     pipe.vae.enable_tiling()
 
