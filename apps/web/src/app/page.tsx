@@ -44,8 +44,8 @@ const processSteps = [
   },
   {
     index: "03",
-    title: "Neural Synthesis",
-    copy: "Open VTON engines (IDM-VTON & OOTDiffusion) transfer garment cut, drape, and fabric texture while keeping your face and lighting natural.",
+    title: "CatVTON Synthesis",
+    copy: "Powered exclusively by ComfyUI_CatVTON_Wrapper (SD 1.5 Inpainting + SkipAttnProcessor + aspect-safe padding) with automatic garment masking.",
   },
   {
     index: "04",
@@ -77,9 +77,8 @@ export default function HomePage() {
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                VestiAI pairs high-fashion curation with zero-cost Open VTON
-                still-image synthesis. Preview how cut, colour, and proportion
-                sit on your own portrait—quietly, privately, without guesswork.
+                VestiAI pairs luxury editorial curation with{" "}
+                <strong>ComfyUI_CatVTON_Wrapper</strong> still-image synthesis on external CUDA GPUs. Preview how cut, colour, and proportion sit on your own portrait—quietly, privately, without guesswork.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">

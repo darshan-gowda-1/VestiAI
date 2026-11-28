@@ -21,7 +21,7 @@ export type JobStatus =
 
 export type UserRole = "user" | "admin";
 
-export type ImageType = "person" | "garment";
+export type ImageType = "person" | "garment" | "mask";
 
 export interface User {
   id: string;
@@ -101,9 +101,15 @@ export interface TryOnResult {
 export interface CreateTryOnRequest {
   personImageId: string;
   garmentImageId?: string;
+  maskImageId?: string;
   productId?: string;
   category: GarmentCategory;
   resolution?: Resolution;
+  maskGrow?: number;
+  steps?: number;
+  cfg?: number;
+  mixedPrecision?: "fp16" | "bf16" | "fp32";
+  seed?: number;
 }
 
 export interface AuthTokens {

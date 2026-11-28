@@ -14,7 +14,8 @@ project-excludes = [
 
 search-path = [
     "apps/api",
-    "infra/colab",
+    "infra/catvton",
+    "infra/comfyui",
 ]
 
 python-interpreter-path = "apps/api/venv/Scripts/python.exe"
@@ -22,17 +23,16 @@ python-interpreter-path = "apps/api/venv/Scripts/python.exe"
 ignore-missing-imports = [
     "diffusers",
     "diffusers.*",
-    "transformers",
-    "transformers.*",
+    "accelerate",
+    "accelerate.*",
+    "huggingface_hub",
+    "scipy",
+    "scipy.*",
     "fashn_human_parser",
-    "fashn_vton",
     "torch",
     "torch.*",
     "torchvision",
     "torchvision.*",
     "cv2",
     "numpy",
-    "nest_asyncio",
-    "worker_server",
-    "catvton_flux_worker",
 ]

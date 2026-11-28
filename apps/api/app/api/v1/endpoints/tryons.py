@@ -117,6 +117,18 @@ async def create_tryon_job(
                 detail="Garment image not found",
             )
 
+    if payload.mask_image_id:
+        stmt_m = select(UserImage).where(
+            UserImage.id == payload.mask_image_id,
+            UserImage.user_id == current_user.id,
+        )
+        mask_img = (await db.execute(stmt_m)).scalar_one_or_none()
+        if not mask_img:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Mask image not found",
+            )
+
     if payload.product_id:
         stmt_p = select(Product).where(Product.id == payload.product_id)
         prod = (await db.execute(stmt_p)).scalar_one_or_none()
@@ -126,7 +138,10 @@ async def create_tryon_job(
                 detail="Catalogue product not found",
             )
 
-    active_provider, active_model, _ = get_active_provider_metadata()
+    try:
+        active_provider, active_model, _ = get_active_provider_metadata()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
     job = TryOnJob(
         user_id=current_user.id,
@@ -150,11 +165,32 @@ async def create_tryon_job(
     )
     job = (await db.execute(stmt_refresh)).scalar_one()
 
-    # Dispatch via Celery in production or FastAPI BackgroundTasks locally
+    mask_id_str = str(payload.mask_image_id) if payload.mask_image_id else None
     if settings.CELERY_ENABLED:
-        process_tryon_task.delay(str(job.id), payload.garment_note)
+        process_tryon_task.delay(
+            str(job.id),
+            payload.garment_note,
+            {
+                "mask_image_id": mask_id_str,
+                "mask_grow": payload.mask_grow,
+                "steps": payload.steps,
+                "cfg": payload.cfg,
+                "mixed_precision": payload.mixed_precision,
+                "seed": payload.seed,
+            },
+        )
     else:
-        background_tasks.add_task(process_tryon_async, str(job.id), payload.garment_note)
+        background_tasks.add_task(
+            process_tryon_async,
+            str(job.id),
+            payload.garment_note,
+            mask_id_str,
+            payload.mask_grow,
+            payload.steps,
+            payload.cfg,
+            payload.mixed_precision,
+            payload.seed,
+        )
 
     return await _serialize_job(job, db)
 

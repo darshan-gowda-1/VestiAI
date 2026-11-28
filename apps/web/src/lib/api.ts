@@ -56,9 +56,6 @@ export interface SystemStatus {
   provider: string;
   provider_ready: boolean;
   is_free_tier: boolean;
-  hf_token_configured: boolean;
-  gemini_configured: boolean;
-  decart_configured: boolean;
   allow_mock_provider: boolean;
   storage_mode: string;
   database_mode: string;
@@ -67,7 +64,7 @@ export interface SystemStatus {
   remote_gpu_host?: string | null;
   remote_gpu_name?: string | null;
   remote_gpu_vram_gb?: number | null;
-  remote_gpu_strict?: boolean;
+  remote_gpu_mode?: "direct" | "comfyui" | null;
 }
 
 export interface UploadedImageItem {
@@ -163,10 +160,10 @@ class ApiClient {
 
   system = {
     status: () => this.request<SystemStatus>("/system/status"),
-    connectRemoteGpu: (url: string, token = "", strictOnly = false) =>
+    connectRemoteGpu: (url: string, token = "") =>
       this.request<SystemStatus>("/system/remote-gpu", {
         method: "POST",
-        body: JSON.stringify({ url, token, strict_only: strictOnly }),
+        body: JSON.stringify({ url, token }),
       }),
     disconnectRemoteGpu: () =>
       this.request<SystemStatus>("/system/remote-gpu", {
@@ -251,6 +248,15 @@ class ApiClient {
       );
     },
 
+    uploadMask: (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return this.request<{ id: string; storage_key: string; url: string; width: number; height: number }>(
+        "/uploads/mask",
+        { method: "POST", body: formData }
+      );
+    },
+
     list: () => this.request<UploadedImageItem[]>("/uploads"),
 
     delete: (id: string) =>
@@ -261,10 +267,16 @@ class ApiClient {
     create: (data: {
       person_image_id: string;
       garment_image_id?: string;
+      mask_image_id?: string;
       product_id?: string;
       category: string;
       resolution?: "480p" | "720p";
       garment_note?: string;
+      mask_grow?: number;
+      steps?: number;
+      cfg?: number;
+      mixed_precision?: "fp16" | "bf16" | "fp32";
+      seed?: number;
     }) =>
       this.request<TryOnJobItem>("/tryons", {
         method: "POST",

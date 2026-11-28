@@ -1,11 +1,13 @@
 """
 VestiAI Background Try-On Worker Task (Celery + In-Process Async Fallback)
+Routes exclusively to ComfyUI_CatVTON_Wrapper via CatVTONRemoteProvider (or test MockProvider).
 """
 import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
+
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -13,9 +15,7 @@ from app.core.database import async_session_factory
 from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
-from app.providers.factory import create_active_provider, is_remote_gpu_fallback_allowed
-from app.providers.free_vton import FreeVTONProvider
-from app.providers.remote_gpu import RemoteGPUProvider
+from app.providers.factory import create_active_provider
 from app.services.prompt_service import build_garment_description, build_prompt
 from app.storage.r2 import storage
 from app.workers.celery_app import celery_app
@@ -27,8 +27,17 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
-async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = None) -> None:
-    """Async execution logic for try-on generation."""
+async def process_tryon_async(
+    job_id_str: str,
+    garment_note: Optional[str] = None,
+    mask_image_id: Optional[str] = None,
+    mask_grow: int = 25,
+    steps: int = 40,
+    cfg: float = 2.5,
+    mixed_precision: str = "fp16",
+    seed: int = 42,
+) -> None:
+    """Async execution logic for ComfyUI_CatVTON_Wrapper try-on generation."""
     job_id = uuid.UUID(job_id_str)
 
     async with async_session_factory() as session:
@@ -50,7 +59,20 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                 raise ValueError("Uploaded person image record not found")
             person_img_bytes = storage.download_bytes(person_img_rec.storage_key)
 
-            # 2. Load garment image bytes (from user upload or catalogue product)
+            # 2. Load optional user mask bytes (verified ownership)
+            mask_img_bytes: Optional[bytes] = None
+            if mask_image_id:
+                mask_uuid = uuid.UUID(mask_image_id)
+                stmt_m = select(UserImage).where(
+                    UserImage.id == mask_uuid,
+                    UserImage.user_id == job.user_id,
+                )
+                mask_rec = (await session.execute(stmt_m)).scalar_one_or_none()
+                if not mask_rec:
+                    raise ValueError("Uploaded mask image record not found")
+                mask_img_bytes = storage.download_bytes(mask_rec.storage_key)
+
+            # 3. Load garment image bytes (from user upload or catalogue product)
             garment_img_bytes = None
             product_name = None
             product_desc = None
@@ -81,7 +103,7 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
             if garment_img_bytes is None:
                 raise ValueError("Either a garment image or catalogue product must be provided")
 
-            # 3. Build controlled server-side edit prompt & concise VTON garment descriptor
+            # 4. Build metadata/prompt context and dispatch to ComfyUI_CatVTON_Wrapper
             parts = [part for part in (product_desc, garment_note) if part]
             combined_note = " ".join(parts) if parts else None
             prompt = build_prompt(job.category, combined_note)
@@ -92,41 +114,27 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
                 garment_note=garment_note,
             )
 
-            # 4. Select AI provider (Connected External GPU -> Gemini -> Free Open VTON)
             provider = create_active_provider()
+            res = await provider.generate_tryon(
+                person_image=person_img_bytes,
+                garment_image=garment_img_bytes,
+                prompt=prompt,
+                resolution=job.resolution,
+                category=job.category,
+                garment_description=garment_desc,
+                mask_image=mask_img_bytes,
+                mask_grow=mask_grow,
+                steps=steps,
+                cfg=cfg,
+                mixed_precision=mixed_precision,
+                seed=seed,
+            )
 
-            # 5. Execute AI generation (fallback gracefully if temporary Colab tunnel disconnected)
-            try:
-                res = await provider.generate_tryon(
-                    person_image=person_img_bytes,
-                    garment_image=garment_img_bytes,
-                    prompt=prompt,
-                    resolution=job.resolution,
-                    category=job.category,
-                    garment_description=garment_desc,
-                )
-            except Exception as remote_exc:
-                if isinstance(provider, RemoteGPUProvider) and is_remote_gpu_fallback_allowed():
-                    logger.warning(
-                        "External GPU unreachable (%s); falling back to FreeVTONProvider",
-                        remote_exc,
-                    )
-                    res = await FreeVTONProvider().generate_tryon(
-                        person_image=person_img_bytes,
-                        garment_image=garment_img_bytes,
-                        prompt=prompt,
-                        resolution=job.resolution,
-                        category=job.category,
-                        garment_description=garment_desc,
-                    )
-                else:
-                    raise
-
-            # 6. Store generated image
+            # 5. Store generated result image
             result_storage_key = f"vestiai/tryons/{job.user_id}/{job.id}/result.jpg"
             storage.upload_bytes(result_storage_key, res.image_data, content_type="image/jpeg")
 
-            # 7. Record result & usage cost
+            # 6. Record result & usage cost
             tryon_result = TryOnResult(
                 job_id=job.id,
                 result_storage_key=result_storage_key,
@@ -160,6 +168,23 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
 
 
 @celery_app.task(name="tasks.process_tryon", bind=True, max_retries=0)
-def process_tryon_task(self, job_id_str: str, garment_note: Optional[str] = None):
-    """Celery task entry point (no blind retries to avoid double-billing)."""
-    asyncio.run(process_tryon_async(job_id_str, garment_note=garment_note))
+def process_tryon_task(
+    self,
+    job_id_str: str,
+    garment_note: Optional[str] = None,
+    options: Optional[dict[str, Any]] = None,
+):
+    """Celery task entry point (no blind retries)."""
+    opts = options or {}
+    asyncio.run(
+        process_tryon_async(
+            job_id_str,
+            garment_note=garment_note,
+            mask_image_id=opts.get("mask_image_id"),
+            mask_grow=int(opts.get("mask_grow", 25)),
+            steps=int(opts.get("steps", 40)),
+            cfg=float(opts.get("cfg", 2.5)),
+            mixed_precision=str(opts.get("mixed_precision", "fp16")),
+            seed=int(opts.get("seed", 42)),
+        )
+    )

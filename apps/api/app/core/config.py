@@ -29,24 +29,21 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_ENABLED: bool = False
 
-    # AI Virtual Try-On Providers
-    # "auto" -> uses connected External GPU (Colab) if active, else Gemini key, else zero-key FreeVTONProvider
+    # AI Virtual Try-On Provider (chflame163/ComfyUI_CatVTON_Wrapper)
+    # "auto" -> routes to connected Kaggle/Colab CatVTON Worker or ComfyUI Server Bridge
     AI_PROVIDER: str = "auto"
-    HF_TOKEN: str = ""
-    GEMINI_API_KEY: str = ""
-    GEMINI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
+    ALLOW_MOCK_PROVIDER: bool = False
 
-    # External GPU Worker (Google Colab / Kaggle / RunPod / Local CUDA)
+    # External CatVTON GPU / ComfyUI Server URL (Cloudflare Tunnel / HTTPS / LAN)
     REMOTE_GPU_URL: str = ""
     REMOTE_GPU_TOKEN: str = ""
-    REMOTE_GPU_FALLBACK_ENABLED: bool = True
 
-    # Optional Decart Lucy Image 2 / Live Mirror WebRTC
-    DECART_API_KEY: str = ""
-    DECART_API_URL: str = "https://api.decart.ai/v1/generate/lucy-image-2"
-    DECART_IMAGE_MODEL: str = "lucy-image-2"
-    DECART_DEFAULT_RESOLUTION: str = "720p"
-    ALLOW_MOCK_PROVIDER: bool = False
+    # ComfyUI HTTP Bridge Configuration
+    COMFYUI_WORKFLOW_PATH: str = "infra/comfyui/workflows/catvton_api.json"
+    COMFYUI_NODE_MAP_PATH: str = "infra/comfyui/workflows/node_map.json"
+    COMFYUI_MAX_LONG_EDGE: int = 1024
+    COMFYUI_TIMEOUT_SECONDS: int = 900
+    COMFYUI_POLL_INTERVAL_SECONDS: float = 2.0
 
     # Cloudflare R2
     R2_ACCOUNT_ID: str = ""
@@ -88,18 +85,6 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
-
-    @property
-    def decart_configured(self) -> bool:
-        return bool(self.DECART_API_KEY and self.DECART_API_KEY != "replace_me")
-
-    @property
-    def gemini_configured(self) -> bool:
-        return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY != "replace_me")
-
-    @property
-    def hf_token_configured(self) -> bool:
-        return bool(self.HF_TOKEN and self.HF_TOKEN != "replace_me")
 
     @property
     def remote_gpu_configured(self) -> bool:

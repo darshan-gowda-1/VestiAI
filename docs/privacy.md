@@ -6,8 +6,8 @@
 - **Account Data**: Standard PII (email, name)
 - **API Keys**: Secret credentials
 
-## Third-Party AI Processing
-VestiAI sends customer photographs to **Open VTON** inference endpoints (**IDM-VTON** / **OOTDiffusion** on Hugging Face Spaces, or **Gemini** / **Decart** if configured by the operator) solely for virtual try-on generation.
+## External AI Processing
+VestiAI sends customer photographs to **chflame163/ComfyUI_CatVTON_Wrapper** workers (your connected Kaggle / Colab GPU or bridged ComfyUI instance) solely for virtual try-on generation.
 
 ### Pre-Launch Requirements
 Before accepting real customer photos in production:
@@ -26,7 +26,7 @@ Before accepting real customer photos in production:
 - Clear explanation that photos are sent to third-party AI service
 
 ## Security Controls
-- Decart API key: server-side environment variable only
+- Worker tokens (`X-Worker-Token`): server-side environment/runtime config only
 - R2 credentials: server-side only
 - Database credentials: server-side only
 - All storage: private buckets with signed URLs (short expiry)

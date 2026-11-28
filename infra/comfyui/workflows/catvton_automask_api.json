@@ -1,0 +1,61 @@
+{
+  "1": {
+    "class_type": "CatVTONWrapper",
+    "inputs": {
+      "image": ["2", 0],
+      "mask": ["13", 1],
+      "refer_image": ["7", 0],
+      "mask_grow": 25,
+      "mixed_precision": "fp16",
+      "seed": 42,
+      "steps": 40,
+      "cfg": 2.5
+    }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "person.png"
+    }
+  },
+  "7": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "garment.png"
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "vestiai_catvton",
+      "images": ["1", 0]
+    }
+  },
+  "13": {
+    "class_type": "LayerMask: HumanPartsUltra",
+    "inputs": {
+      "background": false,
+      "face": false,
+      "hair": false,
+      "glasses": false,
+      "top_clothes": true,
+      "bottom_clothes": false,
+      "torso_skin": false,
+      "left_arm": false,
+      "right_arm": false,
+      "left_leg": false,
+      "right_leg": false,
+      "left_foot": false,
+      "right_foot": false,
+      "detail_method": "VITMatte",
+      "detail_erode": 8,
+      "detail_dilate": 6,
+      "black_point": 0.01,
+      "white_point": 0.99,
+      "process_detail": true,
+      "device": "cuda",
+      "max_megapixels": 2,
+      "image": ["2", 0]
+    }
+  }
+}

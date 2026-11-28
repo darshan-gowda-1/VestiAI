@@ -6,9 +6,12 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Download,
   RefreshCw,
+  SlidersHorizontal,
   Upload,
   X,
   ArrowRight,
@@ -17,6 +20,7 @@ import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
+type Precision = "fp16" | "bf16" | "fp32";
 type Status = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
 const CATEGORIES: { id: Category; label: string }[] = [
@@ -42,6 +46,16 @@ export default function TryOnStudio() {
   const [garmentPreview, setGarmentPreview] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
 
+  // Optional custom binary mask & CatVTONWrapper tuning parameters
+  const [maskFile, setMaskFile] = useState<File | null>(null);
+  const [maskPreview, setMaskPreview] = useState<string | null>(null);
+  const [tuningOpen, setTuningOpen] = useState(false);
+  const [maskGrow, setMaskGrow] = useState<number>(25);
+  const [steps, setSteps] = useState<number>(40);
+  const [cfg, setCfg] = useState<number>(2.5);
+  const [mixedPrecision, setMixedPrecision] = useState<Precision>("fp16");
+  const [seed, setSeed] = useState<number>(42);
+
   const [category, setCategory] = useState<Category>("jacket");
   const [garmentNote, setGarmentNote] = useState("");
   const [resolution, setResolution] = useState<"720p" | "480p">("720p");
@@ -58,13 +72,13 @@ export default function TryOnStudio() {
   const [gpuDrawerOpen, setGpuDrawerOpen] = useState(false);
   const [gpuUrl, setGpuUrl] = useState("");
   const [gpuToken, setGpuToken] = useState("");
-  const [gpuStrictOnly, setGpuStrictOnly] = useState(true);
   const [gpuBusy, setGpuBusy] = useState(false);
   const [gpuMessage, setGpuMessage] = useState<string | null>(null);
   const [gpuMessageIsError, setGpuMessageIsError] = useState(false);
 
   const personInputRef = useRef<HTMLInputElement>(null);
   const garmentInputRef = useRef<HTMLInputElement>(null);
+  const maskInputRef = useRef<HTMLInputElement>(null);
 
   const selectCatalogueProduct = (prod: ProductItem) => {
     if (garmentPreview?.startsWith("blob:")) URL.revokeObjectURL(garmentPreview);
@@ -111,6 +125,12 @@ export default function TryOnStudio() {
     };
   }, [garmentPreview]);
 
+  useEffect(() => {
+    return () => {
+      if (maskPreview?.startsWith("blob:")) URL.revokeObjectURL(maskPreview);
+    };
+  }, [maskPreview]);
+
   const handlePersonSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -150,6 +170,17 @@ export default function TryOnStudio() {
     setError(null);
   };
 
+  const handleMaskSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (maskPreview?.startsWith("blob:")) URL.revokeObjectURL(maskPreview);
+    setMaskFile(file);
+    setMaskPreview(URL.createObjectURL(file));
+    if (status === "failed") setStatus("idle");
+    setError(null);
+  };
+
   const handleGenerate = async () => {
     if (!personFile) {
       setError("Please upload your portrait or load the sample model photo.");
@@ -161,6 +192,11 @@ export default function TryOnStudio() {
     }
     if (!consentAccepted) {
       setError("Please confirm photo-processing consent before generating.");
+      return;
+    }
+    if (systemStatus && !systemStatus.remote_gpu_configured && systemStatus.provider !== "mock") {
+      setGpuDrawerOpen(true);
+      setError("Connect your Kaggle/Colab CatVTON GPU worker or ComfyUI bridge URL first.");
       return;
     }
 
@@ -181,28 +217,38 @@ export default function TryOnStudio() {
         garmentUploadId = garmentUpload.id;
       }
 
+      let maskUploadId: string | undefined;
+      if (maskFile) {
+        const maskUpload = await api.uploads.uploadMask(maskFile);
+        maskUploadId = maskUpload.id;
+      }
+
       setStatus("queued");
-      setStatusMessage("Enqueued fitting job...");
+      setStatusMessage("Enqueued CatVTON Wrapper fitting job...");
 
       const job = await api.tryons.create({
         person_image_id: personUpload.id,
         garment_image_id: garmentUploadId,
+        mask_image_id: maskUploadId,
         product_id: selectedProduct?.id,
         category,
         resolution,
+        mask_grow: maskGrow,
+        steps,
+        cfg,
+        mixed_precision: mixedPrecision,
+        seed,
         ...(garmentNote.trim() ? { garment_note: garmentNote.trim() } : {}),
       });
 
       setStatus("processing");
       setStatusMessage(
-        systemStatus?.provider === "remote_gpu"
-          ? `Synthesizing garment fit on ${systemStatus.remote_gpu_name || "External GPU"} (${systemStatus.model})...`
-          : "Synthesizing tailored drape via FitDiT / IDM-VTON..."
+        `Running ComfyUI_CatVTON_Wrapper on ${systemStatus?.remote_gpu_name || "External GPU"} (${systemStatus?.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch"})...`
       );
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
-          setStatusMessage("Rendering fabric structure, folds, and natural studio lighting...");
+          setStatusMessage("Synthesizing garment fit with CatVTONPipeline & sd-vae-ft-mse...");
         }
       });
 
@@ -233,7 +279,7 @@ export default function TryOnStudio() {
     e.preventDefault();
     const cleanedUrl = gpuUrl
       .trim()
-      .replace(/^(?:tunnel\s*url|worker\s*url|url)\s*:\s*/i, "")
+      .replace(/^(?:tunnel\s*url|worker\s*url|comfyui\s*url|url)\s*:\s*/i, "")
       .trim()
       .replace(/\/+$/, "");
     const cleanedToken = gpuToken
@@ -245,7 +291,7 @@ export default function TryOnStudio() {
 
     if (!cleanedUrl) {
       setGpuMessageIsError(true);
-      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL printed in Colab output.");
+      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL (or ComfyUI server URL).");
       return;
     }
 
@@ -261,13 +307,13 @@ export default function TryOnStudio() {
       ) {
         setGpuMessageIsError(true);
         setGpuMessage(
-          `You pasted a webpage URL (${host}), not the worker tunnel URL. Open the notebook in Google Colab, click Runtime -> Run all, wait for startup, and paste the https://....trycloudflare.com Tunnel URL printed by Colab.`
+          `You pasted a webpage URL (${host}), not the worker tunnel URL. Run the Kaggle/Colab cell and paste the https://....trycloudflare.com Tunnel URL.`
         );
         return;
       }
     } catch {
       setGpuMessageIsError(true);
-      setGpuMessage("Enter a valid HTTPS URL (e.g. https://words-here.trycloudflare.com).");
+      setGpuMessage("Enter a valid HTTP/HTTPS URL (e.g. https://words-here.trycloudflare.com).");
       return;
     }
 
@@ -276,20 +322,17 @@ export default function TryOnStudio() {
     setGpuMessageIsError(false);
     try {
       await api.ensureSession();
-      const updated = await api.system.connectRemoteGpu(cleanedUrl, cleanedToken, gpuStrictOnly);
+      const updated = await api.system.connectRemoteGpu(cleanedUrl, cleanedToken);
       setSystemStatus(updated);
       setGpuMessageIsError(false);
+      const modeLabel = updated.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch";
       setGpuMessage(
-        `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} (${updated.model}).`
+        `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} · ComfyUI_CatVTON_Wrapper (${modeLabel}).`
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not connect to external GPU worker.";
+      const msg = err instanceof Error ? err.message : "Could not connect to external CatVTON GPU.";
       setGpuMessageIsError(true);
-      setGpuMessage(
-        systemStatus?.remote_gpu_configured
-          ? `${msg} (Note: your previously saved external worker stays selected above until you click Disconnect or connect a valid pair.)`
-          : msg
-      );
+      setGpuMessage(msg);
     } finally {
       setGpuBusy(false);
     }
@@ -304,7 +347,7 @@ export default function TryOnStudio() {
       const updated = await api.system.disconnectRemoteGpu();
       setSystemStatus(updated);
       setGpuMessageIsError(false);
-      setGpuMessage("Disconnected external GPU. Restored default Free Open VTON router.");
+      setGpuMessage("Disconnected external CatVTON GPU.");
     } catch (err: unknown) {
       setGpuMessageIsError(true);
       setGpuMessage(err instanceof Error ? err.message : "Failed to disconnect external GPU.");
@@ -355,21 +398,21 @@ export default function TryOnStudio() {
                   ? "bg-muted-foreground/40"
                   : systemStatus.provider === "mock"
                   ? "bg-amber-500"
-                  : "bg-emerald-600"
+                  : systemStatus.remote_gpu_configured
+                  ? "bg-emerald-600"
+                  : "bg-destructive"
               }`}
             />
             <span className="text-muted-foreground">
               {!systemStatus
-                ? "Checking AI Engine..."
+                ? "Checking CatVTON Engine..."
                 : systemStatus.provider === "mock"
                 ? "Local Mock Mode Active"
-                : systemStatus.provider === "remote_gpu"
-                ? `External GPU · ${systemStatus.remote_gpu_name || "CUDA"} (${systemStatus.model})`
-                : systemStatus.provider === "gemini"
-                ? "Gemini Studio · Free Tier"
-                : systemStatus.provider === "decart"
-                ? "Decart Lucy Image 2 · Live"
-                : "FitDiT · IDM-VTON Studio · Free"}
+                : systemStatus.remote_gpu_configured
+                ? `CatVTON Wrapper · ${systemStatus.remote_gpu_name || "CUDA"} (${
+                    systemStatus.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch"
+                  })`
+                : "CatVTON GPU Disconnected — Connect Kaggle/Colab or ComfyUI"}
             </span>
           </div>
         </div>
@@ -386,7 +429,7 @@ export default function TryOnStudio() {
           >
             <Cpu className="h-3 w-3" strokeWidth={1.5} />
             <span>
-              {systemStatus?.remote_gpu_configured ? "External GPU Live" : "Connect Colab GPU"}
+              {systemStatus?.remote_gpu_configured ? "CatVTON GPU Live" : "Connect CatVTON GPU"}
             </span>
           </button>
 
@@ -400,53 +443,34 @@ export default function TryOnStudio() {
         </div>
       </div>
 
-      {/* Collapsible Google Colab / Cloud GPU Bridge Drawer */}
+      {/* Collapsible Kaggle / Colab / ComfyUI CatVTON Connection Drawer */}
       {gpuDrawerOpen && (
         <div className="border border-border bg-surface/60 p-5 text-xs space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
-                External CUDA GPU Bridge (Google Colab / Kaggle / Cloud)
+                ComfyUI_CatVTON_Wrapper GPU Bridge (Kaggle / Colab / ComfyUI)
               </p>
-              <p className="mt-1 text-muted-foreground leading-relaxed max-w-3xl">
-                Upload a worker notebook below to{" "}
-                <a
-                  href="https://colab.research.google.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline text-foreground hover:text-accent"
-                >
-                  Google Colab
-                </a>{" "}
-                (<strong>File → Upload notebook</strong>), set{" "}
-                <strong>Runtime → Change runtime type → GPU</strong>, click{" "}
-                <strong>Runtime → Run all</strong>, and paste the{" "}
-                <code className="font-mono text-foreground">https://….trycloudflare.com</code>{" "}
-                Tunnel URL &amp; Token printed by <strong>Colab</strong> (not the{" "}
-                <code className="font-mono">colab.research.google.com</code> browser URL):
-              </p>
-              <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+              <ul className="mt-2 space-y-1.5 text-[11px] text-muted-foreground max-w-3xl">
                 <li>
-                  • <strong className="text-foreground">CatVTON-Flux (FLUX.1-Fill)</strong>: upload{" "}
+                  • <strong className="text-foreground">Option 1 — Kaggle / Colab Direct Worker</strong>: enable{" "}
+                  <strong>GPU T4 x2 + Internet On</strong> in Kaggle (or T4 GPU in Colab), paste{" "}
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/colab/VestiAI_CatVTON_Flux_GPU_Worker.ipynb
+                    infra/catvton/kaggle_catvton_wrapper_cell.py
                   </code>{" "}
-                  <em>or</em> paste{" "}
+                  into one cell (or upload{" "}
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/colab/colab_catvton_flux_cell.py
-                  </code>{" "}
-                  into 1 Colab cell (4-bit on T4 15GB or BF16 on L4/A100; zero HF token required).
+                    infra/catvton/VestiAI_CatVTON_Wrapper_GPU.ipynb
+                  </code>
+                  ), Run, and paste the printed Tunnel URL &amp; Worker Token.
                 </li>
                 <li>
-                  • <strong className="text-foreground">FASHN VTON v1.5 (Fast Ungated)</strong>: upload{" "}
+                  • <strong className="text-foreground">Option 2 — ComfyUI HTTP Bridge</strong>: paste your tunneled ComfyUI URL running{" "}
                   <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/colab/VestiAI_External_GPU_Worker.ipynb
+                    chflame163/ComfyUI_CatVTON_Wrapper
                   </code>{" "}
-                  <em>or</em> paste{" "}
-                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/colab/colab_fashn_vton_cell.py
-                  </code>{" "}
-                  (Apache-2.0, 2 GB download, zero HF token required).
+                  (token optional). VestiAI auto-detects ComfyUI via{" "}
+                  <code className="font-mono">/system_stats</code> and dispatches your API workflow.
                 </li>
               </ul>
             </div>
@@ -454,7 +478,7 @@ export default function TryOnStudio() {
               type="button"
               onClick={() => setGpuDrawerOpen(false)}
               className="text-muted-foreground hover:text-foreground"
-              aria-label="Close External GPU panel"
+              aria-label="Close CatVTON GPU panel"
             >
               <X className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -463,7 +487,7 @@ export default function TryOnStudio() {
           <form onSubmit={handleConnectRemoteGpu} className="grid gap-3 sm:grid-cols-12 items-end">
             <div className="sm:col-span-6">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Cloudflare Tunnel URL (From Colab Output)
+                Tunnel URL / ComfyUI URL
               </label>
               <input
                 type="text"
@@ -476,13 +500,13 @@ export default function TryOnStudio() {
 
             <div className="sm:col-span-3">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Worker Token
+                Worker Token (Blank for ComfyUI)
               </label>
               <input
                 type="password"
                 value={gpuToken}
                 onChange={(e) => setGpuToken(e.target.value)}
-                placeholder="Token from Colab output"
+                placeholder="Token from Kaggle/Colab"
                 className="mt-1 w-full border border-border bg-card px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none"
               />
             </div>
@@ -508,20 +532,9 @@ export default function TryOnStudio() {
             </div>
           </form>
 
-          <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={gpuStrictOnly}
-              onChange={(e) => setGpuStrictOnly(e.target.checked)}
-            />
-            <span>
-              External GPU Only (strict mode — do not fall back to public Hugging Face Spaces if Colab disconnects)
-            </span>
-          </label>
-
           {systemStatus?.remote_gpu_configured && (
             <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-              Active External Worker: {systemStatus.remote_gpu_host} · {systemStatus.remote_gpu_name}
+              Active Worker: {systemStatus.remote_gpu_host} · {systemStatus.remote_gpu_name}
               {systemStatus.remote_gpu_vram_gb ? ` (${systemStatus.remote_gpu_vram_gb} GB VRAM)` : ""}
             </p>
           )}
@@ -629,7 +642,7 @@ export default function TryOnStudio() {
           )}
         </div>
 
-        {/* Column 2: Garment */}
+        {/* Column 2: Garment & Masking */}
         <div className="lg:col-span-4 flex flex-col border border-border bg-card p-6">
           <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
             <div className="flex items-baseline gap-2.5">
@@ -661,6 +674,13 @@ export default function TryOnStudio() {
             accept="image/jpeg,image/png,image/webp"
             className="hidden"
             onChange={handleGarmentSelect}
+          />
+          <input
+            ref={maskInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={handleMaskSelect}
           />
 
           {garmentPreview ? (
@@ -738,7 +758,7 @@ export default function TryOnStudio() {
               Garment Category
             </p>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
-                {CATEGORIES.map((c) => (
+              {CATEGORIES.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -761,7 +781,7 @@ export default function TryOnStudio() {
               htmlFor="garment-note"
               className="block font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground"
             >
-              Garment Detail Note (Optional)
+              Styling Note (Optional)
             </label>
             <input
               id="garment-note"
@@ -769,9 +789,132 @@ export default function TryOnStudio() {
               maxLength={240}
               value={garmentNote}
               onChange={(e) => setGarmentNote(e.target.value)}
-              placeholder="e.g. tailored charcoal wool blazer, relaxed fit"
+              placeholder="e.g. tailored charcoal wool blazer"
               className="mt-1.5 w-full border border-border bg-background px-3 py-2 text-xs focus:border-foreground focus:outline-none"
             />
+          </div>
+
+          {/* Collapsible Optional Mask & CatVTONWrapper Tuning */}
+          <div className="mt-4 border-t border-border pt-3">
+            <button
+              type="button"
+              onClick={() => setTuningOpen((v) => !v)}
+              className="flex w-full items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal className="h-3 w-3 text-accent" />
+                <span>Mask &amp; CatVTONWrapper Tuning</span>
+              </span>
+              {tuningOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+
+            {tuningOpen && (
+              <div className="mt-3 space-y-3 border border-border bg-surface/40 p-3 text-xs">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                      Mask Source
+                    </span>
+                    {maskFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (maskPreview?.startsWith("blob:")) URL.revokeObjectURL(maskPreview);
+                          if (maskInputRef.current) maskInputRef.current.value = "";
+                          setMaskFile(null);
+                          setMaskPreview(null);
+                        }}
+                        className="font-mono text-[10px] uppercase text-destructive hover:underline"
+                      >
+                        Reset to Auto
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => maskInputRef.current?.click()}
+                      className="flex-1 border border-dashed border-border bg-card px-2.5 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground hover:border-foreground hover:text-foreground"
+                    >
+                      {maskFile ? `Custom: ${maskFile.name}` : "Auto Category Mask (Click to Upload Custom PNG)"}
+                    </button>
+                    {maskPreview && (
+                      <img src={maskPreview} alt="Custom mask" className="h-9 w-9 border border-border object-cover" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      Mask Grow ({maskGrow}px)
+                    </label>
+                    <input
+                      type="number"
+                      min={-50}
+                      max={100}
+                      value={maskGrow}
+                      onChange={(e) => setMaskGrow(Number(e.target.value))}
+                      className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      Steps ({steps})
+                    </label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={80}
+                      value={steps}
+                      onChange={(e) => setSteps(Number(e.target.value))}
+                      className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      CFG Scale
+                    </label>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={1.0}
+                      max={10.0}
+                      value={cfg}
+                      onChange={(e) => setCfg(Number(e.target.value))}
+                      className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      Precision
+                    </label>
+                    <select
+                      value={mixedPrecision}
+                      onChange={(e) => setMixedPrecision(e.target.value as Precision)}
+                      className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
+                    >
+                      <option value="fp16">fp16 (Recommended T4)</option>
+                      <option value="bf16">bf16 (L4 / A100)</option>
+                      <option value="fp32">fp32</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[10px] uppercase text-muted-foreground">
+                    Seed (-1 for Random)
+                  </label>
+                  <input
+                    type="number"
+                    min={-1}
+                    value={seed}
+                    onChange={(e) => setSeed(Number(e.target.value))}
+                    className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -871,7 +1014,7 @@ export default function TryOnStudio() {
                   Awaiting selection
                 </p>
                 <p className="mt-2 max-w-[220px] text-[11px] leading-relaxed text-muted-foreground">
-                  Supply both portrait and garment, confirm processing consent, and initiate synthesis.
+                  Connect your CatVTON GPU, supply portrait &amp; garment, confirm consent, and generate.
                 </p>
               </div>
             )}
@@ -891,7 +1034,7 @@ export default function TryOnStudio() {
                   {consentAccepted && <Check className="h-3 w-3 text-accent" strokeWidth={2.5} />}
                 </span>
                 <span>
-                  I consent to processing my portrait with VestiAI&apos;s open virtual try-on engine solely for this fitting preview.{" "}
+                  I consent to processing my portrait with VestiAI&apos;s ComfyUI_CatVTON_Wrapper engine solely for this fitting preview.{" "}
                   <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
                     Privacy Policy
                   </Link>

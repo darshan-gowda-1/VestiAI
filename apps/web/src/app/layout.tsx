@@ -24,7 +24,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "VestiAI — Digital Fitting Atelier",
   description:
-    "Editorial still-image virtual try-on powered by Open VTON synthesis (IDM-VTON & OOTDiffusion). Preview garments with natural drape, lighting, and identity preservation.",
+    "Editorial still-image virtual try-on powered by chflame163/ComfyUI_CatVTON_Wrapper. Preview garments with natural drape, lighting, and identity preservation.",
   keywords: ["virtual try-on", "fashion atelier", "AI fitting room", "editorial commerce"],
 };
 

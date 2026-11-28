@@ -1,13 +1,12 @@
 """
 VestiAI - Prompt & Garment Description Service
 
-Manages versioned prompt templates for multimodal editors (Gemini, Decart)
-and clean garment-only descriptors for dedicated VTON diffusion encoders
-(IDM-VTON, FitDiT, Leffa).
+Manages versioned try-on metadata & clean garment descriptors alongside
+chflame163/ComfyUI_CatVTON_Wrapper category masking presets.
 """
 
 # Current prompt template version
-PROMPT_VERSION = "1.1.0"
+PROMPT_VERSION = "2.0.0"
 
 BASE_PROMPT = (
     "Edit the clothing worn by the person in the original image using the provided "
@@ -94,8 +93,8 @@ def build_garment_description(
     garment_note: str | None = None,
 ) -> str:
     """
-    Build a clean, concise garment-only descriptor for VTON models (IDM-VTON / Leffa).
-    Unlike edit-instruction prompts, VTON encoders expect text describing only the garment itself.
+    Build a concise garment-only descriptor for try-on logging and optional conditioning.
+    ComfyUI_CatVTON_Wrapper transfers visual garment texture directly via reference image.
     """
     parts: list[str] = []
     if product_name:

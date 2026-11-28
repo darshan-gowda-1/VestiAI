@@ -9,6 +9,7 @@ from typing import Optional
 @dataclass
 class TryOnResult:
     """Result from a virtual try-on generation."""
+
     image_data: bytes
     provider_name: str
     model_name: str
@@ -19,7 +20,7 @@ class TryOnResult:
 
 
 class VirtualTryOnProvider(ABC):
-    """Abstract base class for virtual try-on AI providers."""
+    """Abstract base class for virtual try-on AI providers (ComfyUI_CatVTON_Wrapper)."""
 
     @abstractmethod
     async def generate_tryon(
@@ -30,21 +31,14 @@ class VirtualTryOnProvider(ABC):
         resolution: str = "720p",
         category: str = "jacket",
         garment_description: Optional[str] = None,
+        mask_image: Optional[bytes] = None,
+        mask_grow: int = 25,
+        steps: int = 40,
+        cfg: float = 2.5,
+        mixed_precision: str = "fp16",
+        seed: int = 42,
     ) -> TryOnResult:
-        """
-        Generate a virtual try-on image.
-
-        Args:
-            person_image: Original person photograph bytes
-            garment_image: Garment reference image bytes
-            prompt: Full multimodal editing instruction prompt
-            resolution: Output resolution (480p or 720p)
-            category: Normalized garment category slug
-            garment_description: Concise garment-only text description for VTON encoders
-
-        Returns:
-            TryOnResult with generated image data and metadata
-        """
+        """Generate a virtual try-on image using ComfyUI_CatVTON_Wrapper or test mock."""
         pass
 
     @abstractmethod

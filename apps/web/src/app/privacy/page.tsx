@@ -34,7 +34,7 @@ export default function PrivacyPage() {
               2. AI Inference Processing
             </h2>
             <p className="mt-2">
-              To synthesize virtual fittings at zero cost, VestiAI transmits your uploaded portrait and garment image solely during processing to our open-source VTON inference backends (IDM-VTON / OOTDiffusion on Hugging Face Spaces, or Gemini / Decart if configured). Explicit consent is recorded prior to submission.
+              To synthesize virtual fittings, VestiAI transmits your uploaded portrait, garment reference, and optional mask solely during processing to your connected external CatVTON GPU worker or ComfyUI bridge instance. Explicit consent is recorded prior to submission.
             </p>
           </section>
 

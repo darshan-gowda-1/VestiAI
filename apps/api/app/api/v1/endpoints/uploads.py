@@ -22,10 +22,10 @@ ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MIN_DIMENSION = 128
 
 
-def sanitize_and_validate_image(data: bytes) -> tuple[bytes, int, int, str, str]:
+def sanitize_and_validate_image(data: bytes, as_png: bool = False) -> tuple[bytes, int, int, str, str]:
     """
     Validate image integrity & dimensions, apply EXIF orientation correction,
-    and strip metadata before persisting.
+    and strip metadata before persisting. Saves binary/grayscale masks losslessly as PNG.
     """
     if len(data) > settings.max_upload_size_bytes:
         raise HTTPException(
@@ -50,6 +50,12 @@ def sanitize_and_validate_image(data: bytes) -> tuple[bytes, int, int, str, str]
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Image is too small ({width}x{height}). Minimum {MIN_DIMENSION}x{MIN_DIMENSION}px required.",
         )
+
+    if as_png:
+        img = img.convert("L")
+        output = BytesIO()
+        img.save(output, format="PNG")
+        return output.getvalue(), width, height, "png", "image/png"
 
     # Re-encode cleanly to strip EXIF / GPS metadata
     if img.mode in ("RGBA", "P", "LA"):
@@ -82,10 +88,13 @@ async def _handle_upload(
         )
 
     raw_data = await file.read()
-    clean_data, width, height, ext, content_type = sanitize_and_validate_image(raw_data)
+    clean_data, width, height, ext, content_type = sanitize_and_validate_image(
+        raw_data, as_png=(image_type == "mask")
+    )
 
     image_id = uuid.uuid4()
-    folder = "person-uploads" if image_type == "person" else "garment-uploads"
+    folder_map = {"person": "person-uploads", "garment": "garment-uploads", "mask": "mask-uploads"}
+    folder = folder_map.get(image_type, "garment-uploads")
     storage_key = f"vestiai/users/{current_user.id}/{folder}/{image_id}.{ext}"
 
     storage.upload_bytes(storage_key, clean_data, content_type=content_type)
@@ -135,6 +144,16 @@ async def upload_garment_image(
 ):
     """Upload and validate a garment reference image."""
     return await _handle_upload(file, "garment", current_user, db)
+
+
+@router.post("/mask", status_code=status.HTTP_201_CREATED)
+async def upload_mask_image(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload an optional binary clothing mask (white = replace region, black = preserve)."""
+    return await _handle_upload(file, "mask", current_user, db)
 
 
 @router.get("", response_model=List[UserImageResponse])

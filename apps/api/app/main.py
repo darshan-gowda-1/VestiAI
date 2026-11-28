@@ -68,12 +68,11 @@ async def health_check():
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
-        "version": "0.2.0",
+        "version": "0.3.0",
         "environment": settings.APP_ENV,
         "provider": provider_name,
         "model": model_name,
         "is_free_tier": is_free_tier,
-        "decart_configured": settings.decart_configured,
         "storage_mode": "r2" if storage.is_r2_configured else "local",
         "database_mode": "sqlite" if settings.is_sqlite else "postgresql",
     }

@@ -1,26 +1,20 @@
 """
-VestiAI AI Provider - Mock (Development & Testing ONLY)
+VestiAI AI Provider - Mock (Development & Automated Testing ONLY)
 """
-import time
 import logging
+import time
 from io import BytesIO
 from typing import Optional
 
 from PIL import Image
 
-from app.providers.base import VirtualTryOnProvider, TryOnResult
-
+from app.providers.base import TryOnResult, VirtualTryOnProvider
 
 logger = logging.getLogger("vestiai.providers.mock")
 
 
 class MockProvider(VirtualTryOnProvider):
-    """
-    Mock virtual try-on provider for development and automated testing.
-
-    WARNING: This provider generates a placeholder image. It MUST NOT be used
-    in production. The job status should clearly indicate this is a mock result.
-    """
+    """Mock virtual try-on provider for automated unit & E2E testing."""
 
     async def generate_tryon(
         self,
@@ -30,25 +24,28 @@ class MockProvider(VirtualTryOnProvider):
         resolution: str = "720p",
         category: str = "jacket",
         garment_description: Optional[str] = None,
+        mask_image: Optional[bytes] = None,
+        mask_grow: int = 25,
+        steps: int = 40,
+        cfg: float = 2.5,
+        mixed_precision: str = "fp16",
+        seed: int = 42,
     ) -> TryOnResult:
         logger.warning("MockProvider is generating a placeholder — NOT for production use")
-
         start_time = time.monotonic()
 
-        width = 1280 if resolution == "720p" else 854
-        height = 720 if resolution == "720p" else 480
+        width = 768 if resolution == "720p" else 576
+        height = 1024 if resolution == "720p" else 768
         img = Image.new("RGB", (width, height), color=(40, 40, 60))
 
         buffer = BytesIO()
         img.save(buffer, format="JPEG", quality=85)
-        image_data = buffer.getvalue()
-
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
 
         return TryOnResult(
-            image_data=image_data,
+            image_data=buffer.getvalue(),
             provider_name=self.get_provider_name(),
-            model_name="mock-model",
+            model_name="mock-catvton",
             resolution=resolution,
             generation_time_ms=elapsed_ms,
             cost_usd=0.0,
