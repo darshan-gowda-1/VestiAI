@@ -24,6 +24,8 @@ from typing import Any
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True,garbage_collection_threshold:0.9")
 # Prevent multi-GB warmup allocations that OOM 15GB T4s
 os.environ["PYTORCH_NO_CUDA_MEMORY_CACHING"] = "0"  # keep caching, but we noop the warmup below
+if os.path.isdir("/kaggle/working"):
+    os.environ.setdefault("HF_HOME", "/tmp/hf_cache")
 
 BASE_FLUX_REPO = "Freepik/flux.1-lite-8B"
 DEFAULT_PROMPT_DESCS = (
@@ -42,7 +44,8 @@ def _setup_colab():
 
     if not torch.cuda.is_available():
         raise RuntimeError(
-            "CUDA GPU not active! In Colab menu click: Runtime -> Change runtime type -> T4 GPU."
+            "CUDA GPU not active! In Colab: Runtime -> Change runtime type -> T4 GPU. "
+            "In Kaggle: Notebook options -> Accelerator -> GPU T4 x2 (and Internet -> On)."
         )
     vram = torch.cuda.get_device_properties(0).total_memory / 1e9
     print(f"GPU Ready: {torch.cuda.get_device_name(0)} ({vram:.1f} GB VRAM)")
@@ -80,18 +83,19 @@ def _setup_colab():
             ],
             check=True,
         )
-    if not os.path.exists("/usr/local/bin/cloudflared"):
+    cloudflared_bin = "/usr/local/bin/cloudflared" if os.access("/usr/local/bin", os.W_OK) else "/tmp/cloudflared"
+    if not os.path.exists(cloudflared_bin):
         subprocess.run(
             [
                 "curl",
                 "-sL",
                 "--output",
-                "/usr/local/bin/cloudflared",
+                cloudflared_bin,
                 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
             ],
             check=True,
         )
-        subprocess.run(["chmod", "+x", "/usr/local/bin/cloudflared"], check=True)
+        subprocess.run(["chmod", "+x", cloudflared_bin], check=True)
     importlib.invalidate_caches()
 
 
@@ -571,9 +575,13 @@ def _launch_worker():
         server.should_exit = True
         raise RuntimeError(f"Local CatVTON-Flux server did not start on 127.0.0.1:{listen_port}.")
 
-    subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    try:
+        subprocess.run(["pkill", "-f", "cloudflared"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except FileNotFoundError:
+        pass
+    cloudflared_bin = "/usr/local/bin/cloudflared" if os.path.exists("/usr/local/bin/cloudflared") else "/tmp/cloudflared"
     proc = subprocess.Popen(
-        ["/usr/local/bin/cloudflared", "tunnel", "--url", f"http://127.0.0.1:{listen_port}"],
+        [cloudflared_bin, "tunnel", "--url", f"http://127.0.0.1:{listen_port}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
