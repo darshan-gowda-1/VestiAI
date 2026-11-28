@@ -126,7 +126,7 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
     """
     safe_url = validate_remote_gpu_url(base_url)
     clean_token = clean_worker_token(token)
-    headers = {"X-Worker-Token": clean_token} if clean_token else {}
+    headers: dict[str, str] = {"X-Worker-Token": clean_token} if clean_token else {}
 
     res: Optional[httpx.Response] = None
     last_exc: Optional[Exception] = None

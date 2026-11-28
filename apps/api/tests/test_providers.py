@@ -3,6 +3,7 @@ Unit Tests for VestiAI ComfyUI_CatVTON_Wrapper Provider, ComfyUI Bridge & Factor
 """
 from io import BytesIO
 from pathlib import Path
+from typing import cast
 
 import httpx
 import pytest
@@ -135,10 +136,11 @@ async def test_probe_remote_gpu_detects_direct_and_comfyui(monkeypatch):
         def raise_for_status(self):
             if self.status_code >= 400:
                 req = httpx.Request("GET", "https://demo.trycloudflare.com")
-                raise httpx.HTTPStatusError("err", request=req, response=self)
+                raise httpx.HTTPStatusError("err", request=req, response=cast(httpx.Response, self))
 
     # 1. Direct PyTorch Kaggle/Colab worker
     async def mock_direct_get(self, url, headers=None, **kwargs):
+        assert headers is not None
         assert headers["X-Worker-Token"] == "tok"
         return MockResp(
             200,
@@ -204,6 +206,8 @@ async def test_remote_gpu_direct_worker_async_polling_and_tuning(monkeypatch):
 
     async def mock_post(self, url, headers=None, files=None, data=None, **kwargs):
         assert url == "https://abc.trycloudflare.com/tryon/async"
+        assert files is not None
+        assert data is not None
         assert "mask_image" in files
         assert data["mask_grow"] == "30"
         assert data["steps"] == "35"
@@ -285,7 +289,7 @@ async def test_comfyui_bridge_end_to_end_execution(monkeypatch):
         def raise_for_status(self):
             if self.status_code >= 400:
                 req = httpx.Request("GET", "https://comfy.trycloudflare.com")
-                raise httpx.HTTPStatusError("err", request=req, response=self)
+                raise httpx.HTTPStatusError("err", request=req, response=cast(httpx.Response, self))
 
     class BytesResp:
         status_code = 200
@@ -296,9 +300,11 @@ async def test_comfyui_bridge_end_to_end_execution(monkeypatch):
 
     async def mock_post(self, url, files=None, json=None, **kwargs):
         if url.endswith("/upload/image"):
+            assert files is not None
             filename = files["image"][0]
             return JsonResp({"name": filename, "subfolder": "vestiai"})
         if url.endswith("/prompt"):
+            assert json is not None
             assert json["prompt"]["1"]["class_type"] == "CatVTONWrapper"
             return JsonResp({"prompt_id": "prompt_abc_1"})
         raise AssertionError(f"Unexpected POST {url}")
@@ -314,6 +320,7 @@ async def test_comfyui_bridge_end_to_end_execution(monkeypatch):
                 }
             )
         if url.endswith("/view"):
+            assert params is not None
             assert params["filename"] == "out_001.png"
             return BytesResp()
         raise AssertionError(f"Unexpected GET {url}")

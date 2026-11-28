@@ -113,7 +113,7 @@ def _launch_worker() -> None:
     from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile, status
     from fashn_human_parser import FashnHumanParser
     from huggingface_hub import snapshot_download
-    from PIL import Image, ImageFilter, ImageOps
+    from PIL import Image, ImageOps
     from torch.nn import functional as F
     from torchvision.transforms.functional import to_pil_image, to_tensor
 
@@ -138,6 +138,7 @@ def _launch_worker() -> None:
             if attn.spatial_norm is not None:
                 hidden_states = attn.spatial_norm(hidden_states, temb)
             ndim = hidden_states.ndim
+            c, h, w = 0, 0, 0
             if ndim == 4:
                 b, c, h, w = hidden_states.shape
                 hidden_states = hidden_states.view(b, c, h * w).transpose(1, 2)
