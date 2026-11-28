@@ -111,16 +111,29 @@ def format_remote_gpu_error(status_code: int, body_text: str, content_type: str 
 
 
 async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
-    """Verify the external GPU worker responds cleanly to /health."""
+    """Verify the external GPU worker responds cleanly to /health (retrying brief tunnel DNS warmup)."""
     safe_url = validate_remote_gpu_url(base_url)
     clean_token = clean_worker_token(token)
     headers = {"X-Worker-Token": clean_token} if clean_token else {}
 
+    res: Optional[httpx.Response] = None
+    last_exc: Optional[Exception] = None
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-        try:
-            res = await client.get(f"{safe_url}/health", headers=headers)
-        except httpx.RequestError as exc:
-            raise RuntimeError(f"Unable to reach GPU worker at {safe_url}: {exc}") from exc
+        for attempt in range(3):
+            try:
+                res = await client.get(f"{safe_url}/health", headers=headers)
+                if res.status_code in (502, 503, 504, 530) and attempt < 2:
+                    await asyncio.sleep(2.0)
+                    continue
+                last_exc = None
+                break
+            except httpx.RequestError as exc:
+                last_exc = exc
+                if attempt < 2:
+                    await asyncio.sleep(2.0)
+                    continue
+        if last_exc is not None or res is None:
+            raise RuntimeError(f"Unable to reach GPU worker at {safe_url}: {last_exc}") from last_exc
 
     if res.status_code != 200:
         raise RuntimeError(

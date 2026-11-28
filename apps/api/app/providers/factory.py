@@ -1,8 +1,11 @@
 """
 VestiAI Provider Factory — Single Source of Truth for AI Engine Selection
 """
+import json
+import os
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -31,6 +34,54 @@ _runtime_lock = threading.Lock()
 _runtime_gpu = RuntimeRemoteGPU()
 
 
+def _runtime_config_path() -> Path:
+    return Path(__file__).resolve().parents[2] / ".local_storage" / "remote_gpu_config.json"
+
+
+def _save_runtime_gpu(cfg: RuntimeRemoteGPU) -> None:
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    try:
+        path = _runtime_config_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(cfg.__dict__), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _delete_runtime_gpu_file() -> None:
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    try:
+        path = _runtime_config_path()
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _load_runtime_gpu_from_disk() -> None:
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    try:
+        path = _runtime_config_path()
+        if not path.exists():
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("url"):
+            _runtime_gpu.url = validate_remote_gpu_url(str(data["url"]))
+            _runtime_gpu.token = clean_worker_token(str(data.get("token") or ""))
+            _runtime_gpu.gpu_name = str(data.get("gpu_name") or "External CUDA GPU")
+            _runtime_gpu.model_name = str(data.get("model_name") or "fashn-vton-1.5")
+            _runtime_gpu.vram_gb = float(data.get("vram_gb") or 0.0)
+            _runtime_gpu.strict_only = bool(data.get("strict_only", True))
+    except Exception:
+        pass
+
+
+_load_runtime_gpu_from_disk()
+
+
 def set_runtime_remote_gpu(
     url: str,
     token: str = "",
@@ -48,7 +99,9 @@ def set_runtime_remote_gpu(
         _runtime_gpu.model_name = model_name
         _runtime_gpu.vram_gb = vram_gb
         _runtime_gpu.strict_only = strict_only
-        return RuntimeRemoteGPU(**_runtime_gpu.__dict__)
+        saved = RuntimeRemoteGPU(**_runtime_gpu.__dict__)
+        _save_runtime_gpu(saved)
+        return saved
 
 
 def clear_runtime_remote_gpu() -> None:
@@ -60,6 +113,7 @@ def clear_runtime_remote_gpu() -> None:
         _runtime_gpu.model_name = "fashn-vton-1.5"
         _runtime_gpu.vram_gb = 0.0
         _runtime_gpu.strict_only = False
+        _delete_runtime_gpu_file()
 
 
 def get_effective_remote_gpu() -> Optional[RuntimeRemoteGPU]:
