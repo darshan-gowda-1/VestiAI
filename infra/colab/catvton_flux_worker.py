@@ -16,13 +16,29 @@ from io import BytesIO
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True,garbage_collection_threshold:0.9")
 os.environ["PYTORCH_NO_CUDA_MEMORY_CACHING"] = "0"  # keep caching, but we noop the warmup below
 
+import transformers.modeling_utils
+
+if not hasattr(transformers.modeling_utils, "slice_logits_to_keep"):
+    def _slice_logits_to_keep(hidden_states, logits_to_keep=0):
+        if logits_to_keep is None or logits_to_keep == 0:
+            return hidden_states
+        if isinstance(logits_to_keep, int):
+            return hidden_states[:, -logits_to_keep:]
+        return hidden_states[:, logits_to_keep]
+
+    transformers.modeling_utils.slice_logits_to_keep = _slice_logits_to_keep
+    try:
+        import transformers
+        transformers.slice_logits_to_keep = _slice_logits_to_keep
+    except Exception:
+        pass
+
 import cv2
 import diffusers.models.model_loading_utils
 import diffusers.models.modeling_utils
 import diffusers.pipelines.pipeline_utils
 import numpy as np
 import torch
-import transformers.modeling_utils
 import uvicorn
 from diffusers import FluxFillPipeline, FluxTransformer2DModel
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile, status

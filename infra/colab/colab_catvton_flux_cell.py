@@ -108,8 +108,32 @@ def _setup_colab():
     importlib.invalidate_caches()
 
 
+def _patch_transformers_compatibility():
+    """Ensure transformers.modeling_utils has slice_logits_to_keep before diffusers/peft import."""
+    try:
+        import transformers.modeling_utils
+
+        if not hasattr(transformers.modeling_utils, "slice_logits_to_keep"):
+            def _slice_logits_to_keep(hidden_states, logits_to_keep=0):
+                if logits_to_keep is None or logits_to_keep == 0:
+                    return hidden_states
+                if isinstance(logits_to_keep, int):
+                    return hidden_states[:, -logits_to_keep:]
+                return hidden_states[:, logits_to_keep]
+
+            transformers.modeling_utils.slice_logits_to_keep = _slice_logits_to_keep
+            try:
+                import transformers
+                transformers.slice_logits_to_keep = _slice_logits_to_keep
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def _disable_caching_warmup():
     """Prevent transformers/diffusers from pre-allocating multi-GB warmup chunks on 15GB GPUs."""
+    _patch_transformers_compatibility()
     import diffusers.models.model_loading_utils
     import diffusers.models.modeling_utils
     import diffusers.pipelines.pipeline_utils
@@ -139,6 +163,9 @@ def _build_prompt(desc: str) -> str:
 
 
 def _launch_worker():
+    _patch_transformers_compatibility()
+    _disable_caching_warmup()
+
     import cv2
     import numpy as np
     import torch
@@ -150,8 +177,6 @@ def _launch_worker():
     from torchvision import transforms
     from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
     from transformers import CLIPTextModel, T5EncoderModel
-
-    _disable_caching_warmup()
 
     # Also monkey-patch at the accelerate/torch level to prevent any future warmup calls
     try:
