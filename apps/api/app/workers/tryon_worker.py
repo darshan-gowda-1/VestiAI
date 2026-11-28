@@ -154,7 +154,7 @@ async def process_tryon_async(job_id_str: str, garment_note: Optional[str] = Non
             logger.exception("Failed processing try-on job %s: %s", job.id, exc)
             job.status = "failed"
             job.error_category = exc.__class__.__name__
-            job.error_message = str(exc)[:500]
+            job.error_message = (str(exc).strip() or f"{exc.__class__.__name__} during AI generation")[:500]
             job.completed_at = utcnow()
             await session.commit()
 

@@ -216,17 +216,38 @@ class RemoteGPUProvider(VirtualTryOnProvider):
                     job_id = job_payload.get("job_id")
                     if not job_id:
                         raise RuntimeError("External GPU worker /tryon/async did not return a job_id")
+                    consecutive_poll_errors = 0
                     while True:
                         if time.monotonic() - start_time > self.timeout_seconds:
                             raise RuntimeError(
                                 f"External GPU worker timed out after {int(self.timeout_seconds)}s waiting for job {job_id}"
                             )
                         await asyncio.sleep(2.5)
-                        poll_res = await client.get(
-                            f"{self.base_url}/tryon/status/{job_id}",
-                            headers=headers,
-                        )
+                        try:
+                            poll_res = await client.get(
+                                f"{self.base_url}/tryon/status/{job_id}",
+                                headers=headers,
+                            )
+                            consecutive_poll_errors = 0
+                        except httpx.RequestError as exc:
+                            consecutive_poll_errors += 1
+                            logger.warning(
+                                "Transient poll error (%d/6) for job %s: %s: %s",
+                                consecutive_poll_errors,
+                                job_id,
+                                type(exc).__name__,
+                                exc,
+                            )
+                            if consecutive_poll_errors >= 6:
+                                raise RuntimeError(
+                                    f"Lost connection to external GPU worker during polling ({type(exc).__name__}: {exc or 'network drop'}). "
+                                    "Check that Colab is still running."
+                                ) from exc
+                            continue
                         if poll_res.status_code != 200:
+                            if poll_res.status_code in (502, 503, 504) and consecutive_poll_errors < 5:
+                                consecutive_poll_errors += 1
+                                continue
                             response = poll_res
                             break
                         poll_ct = (poll_res.headers.get("content-type") or "").lower()
