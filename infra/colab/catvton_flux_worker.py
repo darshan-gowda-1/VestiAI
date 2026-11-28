@@ -124,7 +124,7 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
     t5_bnb = TransformersBitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.float16,
+        bnb_4bit_compute_dtype=torch.bfloat16,
     )
     clip = None
     t5 = None
@@ -133,7 +133,7 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
         clip = CLIPTextModel.from_pretrained(
             BASE_FLUX_REPO,
             subfolder="text_encoder",
-            torch_dtype=torch.float16,
+            torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         ).to("cuda")
         t5 = T5EncoderModel.from_pretrained(
@@ -141,7 +141,7 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
             subfolder="text_encoder_2",
             quantization_config=t5_bnb,
             device_map={"": 0},
-            torch_dtype=torch.float16,
+            torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         )
         enc_pipe = FluxFillPipeline.from_pretrained(
@@ -150,7 +150,7 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
             transformer=None,
             text_encoder=clip,
             text_encoder_2=t5,
-            torch_dtype=torch.float16,
+            torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         )
         with torch.inference_mode():
@@ -162,6 +162,8 @@ def _encode_prompts_on_gpu(prompts: list[str]) -> None:
                         device=torch.device("cuda"),
                         max_sequence_length=512,
                     )
+                    if torch.isnan(pe).any() or torch.isnan(ppe).any():
+                        raise RuntimeError("T5/CLIP prompt encoder produced NaN embeddings")
                     _embed_cache[p] = (pe.detach().cpu(), ppe.detach().cpu())
     finally:
         if clip is not None:
@@ -178,7 +180,7 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
     _clear_cuda()
     if quantized:
         _ensure_free_vram(5.0, "4-bit CatVTON-Flux loading")
-    dtype = torch.float16 if quantized else torch.bfloat16
+    dtype = torch.bfloat16
     transformer_repo = (
         "yachty66/4-bit-quantized-catvton-flux"
         if quantized
@@ -198,32 +200,10 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
             transformer=transformer,
             text_encoder=None,
             text_encoder_2=None,
-            torch_dtype=torch.float16,
+            torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         )
-        # Run Flux VAE in float32 (~0.33 GiB) with dtype-bridging wrappers to prevent float16 NaN/black output
-        pipe.vae.to(device="cuda", dtype=torch.float32)
-        _orig_encode = pipe.vae.encode
-        _orig_decode = pipe.vae.decode
-
-        def _fp32_encode(x, *args, **kwargs):
-            orig_dtype = x.dtype if isinstance(x, torch.Tensor) else torch.float16
-            inp_x = x.to(dtype=torch.float32) if isinstance(x, torch.Tensor) else x
-            res = _orig_encode(inp_x, *args, **kwargs)
-            dist = getattr(res, "latent_dist", None) if hasattr(res, "latent_dist") else (res[0] if isinstance(res, tuple) and res else None)
-            if dist is not None:
-                for attr in ("parameters", "mean", "logvar", "std", "var"):
-                    val = getattr(dist, attr, None)
-                    if isinstance(val, torch.Tensor):
-                        setattr(dist, attr, val.to(dtype=orig_dtype))
-            return res
-
-        def _fp32_decode(z, *args, **kwargs):
-            inp_z = z.to(dtype=torch.float32) if isinstance(z, torch.Tensor) else z
-            return _orig_decode(inp_z, *args, **kwargs)
-
-        pipe.vae.encode = _fp32_encode
-        pipe.vae.decode = _fp32_decode
+        pipe.vae.to("cuda")
     else:
         pipe = FluxFillPipeline.from_pretrained(
             BASE_FLUX_REPO,
@@ -352,7 +332,7 @@ def _get_prompt_embeds_for_t4(prompt: str, category: str) -> tuple[torch.Tensor,
         )
     )
     pe, ppe = _embed_cache[key]
-    return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
+    return pe.to("cuda", dtype=torch.bfloat16), ppe.to("cuda", dtype=torch.bfloat16)
 
 
 @app.get("/health")

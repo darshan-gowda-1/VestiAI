@@ -190,25 +190,25 @@ def _launch_worker():
         """Load 4-bit T5 + CLIP onto empty GPU, compute CPU prompt embeddings, then completely free encoders."""
         clear_cuda()
         ensure_free_vram(5.0, "prompt encoding")
-        print(f"Pre-encoding {len(prompts)} prompt(s) in 4-bit (T5 freed afterwards to save VRAM)...")
+        print(f"Pre-encoding {len(prompts)} prompt(s) in 4-bit bfloat16 (T5 freed afterwards to save VRAM)...")
         t5_bnb = TransformersBitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
         )
         clip = None
         t5 = None
         enc_pipe = None
         try:
             clip = CLIPTextModel.from_pretrained(
-                BASE_FLUX_REPO, subfolder="text_encoder", torch_dtype=torch.float16
+                BASE_FLUX_REPO, subfolder="text_encoder", torch_dtype=torch.bfloat16
             ).to("cuda")
             t5 = T5EncoderModel.from_pretrained(
                 BASE_FLUX_REPO,
                 subfolder="text_encoder_2",
                 quantization_config=t5_bnb,
                 device_map={"": 0},
-                torch_dtype=torch.float16,
+                torch_dtype=torch.bfloat16,
             )
             enc_pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
@@ -216,7 +216,7 @@ def _launch_worker():
                 transformer=None,
                 text_encoder=clip,
                 text_encoder_2=t5,
-                torch_dtype=torch.float16,
+                torch_dtype=torch.bfloat16,
             )
             with torch.inference_mode():
                 for p in prompts:
@@ -227,6 +227,8 @@ def _launch_worker():
                             device=torch.device("cuda"),
                             max_sequence_length=512,
                         )
+                        if torch.isnan(pe).any() or torch.isnan(ppe).any():
+                            raise RuntimeError("T5/CLIP prompt encoder produced NaN embeddings")
                         state["embed_cache"][p] = (pe.detach().cpu(), ppe.detach().cpu())
         finally:
             if clip is not None:
@@ -241,44 +243,22 @@ def _launch_worker():
         clear_cuda()
         if quantized:
             ensure_free_vram(5.0, "4-bit CatVTON-Flux loading")
-        dtype = torch.float16 if quantized else torch.bfloat16
+        dtype = torch.bfloat16
         repo = "yachty66/4-bit-quantized-catvton-flux" if quantized else "xiaozaa/catvton-flux-beta"
         state["model_label"] = "catvton-flux-4bit" if quantized else "catvton-flux-beta"
 
         print(f"Loading {state['model_label']} denoiser on {vram_gb:.1f} GB GPU...")
         transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype)
         if quantized:
-            # Keep text encoders unloaded (~0 GiB) and only move tiny VAE (~0.17 GiB) onto GPU
+            # Keep text encoders unloaded (~0 GiB) and only move tiny VAE (~0.17 GiB) onto GPU in bfloat16 (no fp16 NaN overflow)
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
                 transformer=transformer,
                 text_encoder=None,
                 text_encoder_2=None,
-                torch_dtype=torch.float16,
+                torch_dtype=torch.bfloat16,
             )
-            # Run Flux VAE in float32 (~0.33 GiB) with dtype-bridging wrappers to prevent float16 NaN/black output
-            pipe.vae.to(device="cuda", dtype=torch.float32)
-            _orig_encode = pipe.vae.encode
-            _orig_decode = pipe.vae.decode
-
-            def _fp32_encode(x, *args, **kwargs):
-                orig_dtype = x.dtype if isinstance(x, torch.Tensor) else torch.float16
-                inp_x = x.to(dtype=torch.float32) if isinstance(x, torch.Tensor) else x
-                res = _orig_encode(inp_x, *args, **kwargs)
-                dist = getattr(res, "latent_dist", None) if hasattr(res, "latent_dist") else (res[0] if isinstance(res, tuple) and res else None)
-                if dist is not None:
-                    for attr in ("parameters", "mean", "logvar", "std", "var"):
-                        val = getattr(dist, attr, None)
-                        if isinstance(val, torch.Tensor):
-                            setattr(dist, attr, val.to(dtype=orig_dtype))
-                return res
-
-            def _fp32_decode(z, *args, **kwargs):
-                inp_z = z.to(dtype=torch.float32) if isinstance(z, torch.Tensor) else z
-                return _orig_decode(inp_z, *args, **kwargs)
-
-            pipe.vae.encode = _fp32_encode
-            pipe.vae.decode = _fp32_decode
+            pipe.vae.to("cuda")
         else:
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
@@ -341,7 +321,7 @@ def _launch_worker():
             )
         )
         pe, ppe = state["embed_cache"][key]
-        return pe.to("cuda", dtype=torch.float16), ppe.to("cuda", dtype=torch.float16)
+        return pe.to("cuda", dtype=torch.bfloat16), ppe.to("cuda", dtype=torch.bfloat16)
 
     def verify_token(x_worker_token: str = Header(default="")) -> None:
         if not hmac.compare_digest((x_worker_token or "").strip().encode("utf-8"), worker_token.encode("utf-8")):
