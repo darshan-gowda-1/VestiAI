@@ -1,134 +1,62 @@
 {
   "projectName": "VestiAI",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "stories": [
     {
-      "id": "STORY-001",
-      "title": "Initialize monorepo with Git",
-      "description": "Create the VestiAI monorepo directory structure with apps/web, apps/api, packages/shared-types, infra, docs.",
+      "id": "STORY-011",
+      "title": "Remove all legacy AI models and Decart/Gemini providers",
+      "description": "Delete FreeVTONProvider, GeminiProvider, DecartProvider, realtime token routes, @decartai/sdk, and legacy CatVTON-Flux / FASHN Colab workers.",
       "acceptanceCriteria": [
-        "Git repository initialized",
-        "Monorepo directory structure created per specification",
-        ".gitignore configured for Node, Python, env files, IDE files",
-        "README.md with project overview exists"
+        "Legacy provider files free_vton.py, gemini.py, decart.py, and realtime.py removed",
+        "Legacy infra/colab/* notebooks and workers removed",
+        "Frontend /api/realtime-token route and @decartai/sdk dependency removed",
+        "Config and factory cleanly reference only catvton_remote and test mock"
       ],
       "passes": true
     },
     {
-      "id": "STORY-002",
-      "title": "Set up Next.js frontend app",
-      "description": "Initialize Next.js 16 with TypeScript, Tailwind CSS, and full page structure in apps/web.",
+      "id": "STORY-012",
+      "title": "Create Kaggle/Colab ComfyUI_CatVTON_Wrapper direct worker",
+      "description": "Implement direct PyTorch Kaggle/Colab worker in infra/catvton/ reproducing chflame163/ComfyUI_CatVTON_Wrapper (CatVTONPipeline, SkipAttnProcessor, resize_and_padding_image, restore_padding_image, expand_mask, blur) with auto category masking + optional uploaded mask.",
       "acceptanceCriteria": [
-        "Next.js app created in apps/web with App Router",
-        "TypeScript configured with strict mode",
-        "Tailwind CSS configured and styled with VestiAI branding",
-        "Pages created for Home, Studio, Products, Login, Register, How-It-Works, Privacy, Terms",
-        "Interactive TryOnStudio component with file upload and preview",
-        "Production build (npm run build) compiles with 0 errors"
+        "infra/catvton/kaggle_catvton_wrapper_cell.py runs inside isolated subprocess with GPU check and Cloudflare tunnel",
+        "infra/catvton/catvton_wrapper_server.py and VestiAI_CatVTON_Wrapper_GPU.ipynb kept in sync and AST-valid",
+        "Loads stable-diffusion-v1-5/stable-diffusion-inpainting, stabilityai/sd-vae-ft-mse, and zhengchong/CatVTON mix-48k-1024 without gated HF tokens",
+        "Supports /tryon/async + /tryon/status/{job_id} polling, custom mask_image upload, mask_grow, mixed_precision, steps, cfg, and seed"
       ],
       "passes": true
     },
     {
-      "id": "STORY-003",
-      "title": "Set up FastAPI backend app",
-      "description": "Initialize FastAPI backend in apps/api with proper Python project structure, dependencies, and configuration.",
+      "id": "STORY-013",
+      "title": "Integrate ComfyUI HTTP bridge and workflow scaffolds",
+      "description": "Integrate ComfyClient, workflow patcher, and default CatVTONWrapper ComfyUI API workflow & node_map scaffolds from catvton_anywear_integration.zip.",
       "acceptanceCriteria": [
-        "FastAPI app created in apps/api/app/main.py",
-        "Requirements.txt with all production dependencies",
-        "Core config module with environment variable loading",
-        "API versioning structure (api/v1/)",
-        "Endpoints for Auth, Products, Tryons, and Uploads",
-        "Lucy Image 2 provider integration + MockProvider",
-        "Prompt service with category templates and identity preservation"
+        "comfyui_bridge.py implements workflow patching, upload_image, queue, history polling, and view download with SSRF checks",
+        "RemoteCatVTONProvider auto-detects direct vestiai-catvton-worker (/health) vs ComfyUI server (/system_stats + /object_info/CatVTONWrapper)",
+        "infra/comfyui/ includes workflow templates, node_map.json, and list_workflow_nodes.py utility"
       ],
       "passes": true
     },
     {
-      "id": "STORY-004",
-      "title": "Configure Docker Compose for PostgreSQL and Redis",
-      "description": "Create docker-compose.yml with PostgreSQL 16 and Redis 7 services for local development.",
+      "id": "STORY-014",
+      "title": "Add mask upload, CatVTON tuning options, and update Studio UI",
+      "description": "Add /api/v1/uploads/mask, pass CatVTON parameters through TryOnCreateRequest and worker, and update Studio, LiveMirror, and editorial pages.",
       "acceptanceCriteria": [
-        "docker-compose.yml with PostgreSQL 16 and Redis 7",
-        "Persistent volumes for database data",
-        "Environment variables for DB credentials",
-        "Dockerfile.api and Dockerfile.web created",
-        "Railway / container deployment configs in infra/deployment/"
+        "POST /api/v1/uploads/mask validates and stores optional mask images",
+        "TryOnCreateRequest accepts mask_image_id, mask_grow, steps, cfg, mixed_precision, and seed",
+        "TryOnStudio provides clean Kaggle/Colab/ComfyUI connect panel plus collapsible optional Mask & Wrapper tuning controls",
+        "LiveMirror and marketing/docs pages reference only ComfyUI_CatVTON_Wrapper with zero Decart/Gemini/Flux/IDM-VTON branding"
       ],
       "passes": true
     },
     {
-      "id": "STORY-005",
-      "title": "Environment configuration and documentation",
-      "description": "Create .env.example with all required variables, comprehensive .gitignore, and project README.",
+      "id": "STORY-015",
+      "title": "Verify all tests, builds, and CodeRabbit quality gates",
+      "description": "Update automated tests for unified CatVTON provider, ComfyUI workflow patching, mask uploads, and API E2E lifecycle; pass pytest, ESLint, TypeScript, and Next.js build.",
       "acceptanceCriteria": [
-        ".env.example with all placeholders (APP, DB, Redis, Decart, R2, Auth, Sentry)",
-        ".gitignore covers node_modules, __pycache__, .env, dist, .next, venv",
-        "README.md with project description, setup instructions, architecture overview",
-        "docs/architecture.md, docs/api.md, docs/database.md, docs/privacy.md"
-      ],
-      "passes": true
-    },
-    {
-      "id": "STORY-006",
-      "title": "Database connection and health checks",
-      "description": "Configure SQLAlchemy async engine, Alembic, and health check endpoints on both frontend and backend.",
-      "acceptanceCriteria": [
-        "SQLAlchemy async engine configured with connection pooling",
-        "Alembic initialized with async migration support",
-        "ORM models for User, UserImage, Product, Category, TryOnJob, TryOnResult, UsageRecord",
-        "Unit tests for health, prompts, and providers written in apps/api/tests/"
-      ],
-      "passes": true
-    },
-    {
-      "id": "STORY-007",
-      "title": "Replace Decart with free Open VTON providers",
-      "description": "Replace paid Decart API as primary provider with zero-cost Hugging Face VTON engines (IDM-VTON, OOTDiffusion, FASHN-VTON) and optional Gemini free tier, plus free webcam snapshot mode.",
-      "acceptanceCriteria": [
-        "FreeVTONProvider works out-of-the-box with zero paid API keys across all garment categories",
-        "GeminiProvider supported when optional GEMINI_API_KEY is supplied",
-        "Live Mirror supports free Webcam Snapshot Try-On mode when Decart key is absent",
-        "Frontend studio, status indicators, and docs reflect active free VTON engine accurately",
-        "All backend pytest suite and Next.js production build pass with zero errors"
-      ],
-      "passes": true
-    },
-    {
-      "id": "STORY-008",
-      "title": "Upgrade Free VTON quality with FitDiT outerwear routing and 4:4:4 crisp encoding",
-      "description": "Add BoyuanJiang/FitDiT (expanded bottom mask for full-length blazers/coats/dresses) and Leffa to FreeVTONProvider, separate pure garment descriptions for VTON encoders, enable 4:4:4 chroma output, and allow optional styling note in Studio.",
-      "acceptanceCriteria": [
-        "Jackets, blazers, and trench coats route to FitDiT with offset_bottom expansion so outerwear drapes naturally past the waist",
-        "Shirts and knitwear use IDM-VTON with clean garment-only conditioning and aspect-ratio crop protection",
-        "Output JPEG formatting uses 4:4:4 chroma subsampling (quality=95) without detail loss",
-        "Optional garment styling note flows cleanly from Studio UI through backend to AI provider",
-        "All pytest tests, ESLint, Next.js build, and live blazer visual verification pass"
-      ],
-      "passes": true
-    },
-    {
-      "id": "STORY-009",
-      "title": "Add External GPU bridge for Google Colab, Kaggle, and Cloud GPUs",
-      "description": "Allow running heavy fashion models (FASHN VTON v1.5) on free external GPUs like Google Colab T4 via Cloudflare Tunnel and connecting dynamically from the VestiAI Studio.",
-      "acceptanceCriteria": [
-        "Ready-to-run Colab notebook (VestiAI_External_GPU_Worker.ipynb) and standalone server script exist in infra/colab/",
-        "RemoteGPUProvider sends authenticated try-on requests with clean fallback",
-        "Runtime connect/disconnect API endpoints validate URL safely and probe worker /health",
-        "TryOnStudio provides clean External GPU (Colab) connection panel with live GPU status",
-        "All pytest tests, ESLint, and Next.js build pass cleanly"
-      ],
-      "passes": true
-    },
-    {
-      "id": "STORY-010",
-      "title": "Add CatVTON-Flux Colab GPU worker with automatic clothing mask generation",
-      "description": "Integrate nftblackmagic/catvton-flux (xiaozaa/catvton-flux-beta BF16 & yachty66/4-bit-quantized-catvton-flux T4) for External Cloud GPUs alongside fashn-human-parser auto-masking, while preserving FreeVTONProvider for zero-config local execution.",
-      "acceptanceCriteria": [
-        "infra/colab/VestiAI_CatVTON_Flux_GPU_Worker.ipynb and catvton_flux_worker.py implement catvton-flux concatenated FluxFillPipeline with auto category-aware garment masks",
-        "VRAM auto-detection loads 4-bit quantized transformer on <22GB T4 GPUs and bfloat16 on >=22GB L4/A100 GPUs",
-        "RemoteGPUProvider and Studio polling handle 300s timeout for FLUX inference cleanly",
-        "External GPU drawer documents both CatVTON-Flux and FASHN-VTON-1.5 Colab notebooks cleanly",
-        "All pytest tests, notebook JSON/AST checks, ESLint, and Next.js build pass cleanly"
+        "All backend pytest tests pass with 0 failures",
+        "Next.js TypeScript check, ESLint, and production build pass with 0 errors",
+        "progress.txt updated with Ralph completion entries"
       ],
       "passes": true
     }
