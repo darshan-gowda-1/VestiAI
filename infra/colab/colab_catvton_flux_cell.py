@@ -56,7 +56,8 @@ def _setup_colab():
         (
             "import diffusers, transformers, accelerate, peft, bitsandbytes, "
             "fashn_human_parser, fastapi, uvicorn, multipart, cv2, sentencepiece; "
-            "from diffusers import FluxFillPipeline"
+            "from diffusers import FluxFillPipeline, FluxTransformer2DModel; "
+            "from peft import PeftConfig"
         ),
     ]
     if subprocess.run(check_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
@@ -83,6 +84,10 @@ def _setup_colab():
             ],
             check=True,
         )
+        # Purge any pre-loaded older transformers/diffusers/peft modules in the notebook kernel
+        for _mod_name in list(sys.modules):
+            if _mod_name.startswith(("diffusers", "transformers", "peft", "accelerate")):
+                sys.modules.pop(_mod_name, None)
     cloudflared_bin = "/usr/local/bin/cloudflared" if os.access("/usr/local/bin", os.W_OK) else "/tmp/cloudflared"
     if not os.path.exists(cloudflared_bin):
         subprocess.run(
