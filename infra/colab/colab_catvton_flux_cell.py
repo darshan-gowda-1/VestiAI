@@ -44,8 +44,13 @@ def _setup_colab():
 
     if not torch.cuda.is_available():
         raise RuntimeError(
-            "CUDA GPU not active! In Colab: Runtime -> Change runtime type -> T4 GPU. "
-            "In Kaggle: Notebook options -> Accelerator -> GPU T4 x2 (and Internet -> On)."
+            "\n" + "=" * 72 + "\n"
+            "CUDA GPU IS NOT ACTIVE!\n"
+            "• In Kaggle: Look at the right panel -> 'Notebook options' -> 'Accelerator'\n"
+            "  Change from 'None' to 'GPU T4 x2' (and make sure 'Internet' is set to 'On').\n"
+            "• In Google Colab: Top menu -> 'Runtime' -> 'Change runtime type' -> Select 'T4 GPU' -> Save.\n"
+            "Then run this notebook cell again."
+            "\n" + "=" * 72
         )
     vram = torch.cuda.get_device_properties(0).total_memory / 1e9
     print(f"GPU Ready: {torch.cuda.get_device_name(0)} ({vram:.1f} GB VRAM)")
@@ -61,7 +66,7 @@ def _setup_colab():
         ),
     ]
     if subprocess.run(check_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-        print("Installing CatVTON-Flux worker packages (takes ~1-2 min once)...")
+        print("Installing CatVTON-Flux worker packages (pinned stable versions, takes ~1-2 min)...")
         subprocess.run(
             [
                 sys.executable,
@@ -69,12 +74,11 @@ def _setup_colab():
                 "pip",
                 "install",
                 "-q",
-                "-U",
-                "git+https://github.com/huggingface/diffusers.git",
-                "transformers",
-                "accelerate",
-                "peft",
-                "bitsandbytes",
+                "diffusers>=0.31.0,<0.32.0",
+                "transformers>=4.46.0,<4.48.0",
+                "accelerate>=0.34.0,<1.1.0",
+                "peft>=0.13.0,<0.14.0",
+                "bitsandbytes>=0.43.3",
                 "sentencepiece",
                 "protobuf",
                 "fashn-human-parser",
@@ -259,7 +263,7 @@ def _launch_worker():
         print(f"Loading {state['model_label']} denoiser on {vram_gb:.1f} GB GPU...")
         transformer = FluxTransformer2DModel.from_pretrained(repo, torch_dtype=dtype)
         if quantized:
-            # Keep text encoders unloaded (~0 GiB) and only move tiny VAE (~0.17 GiB) onto GPU in bfloat16 (no fp16 NaN overflow)
+            # Keep text encoders unloaded (~0 GiB) and run denoiser with pre-encoded prompt embeddings
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
                 transformer=transformer,
@@ -267,7 +271,6 @@ def _launch_worker():
                 text_encoder_2=None,
                 torch_dtype=torch.bfloat16,
             )
-            pipe.vae.to("cuda")
         else:
             pipe = FluxFillPipeline.from_pretrained(
                 BASE_FLUX_REPO,
@@ -280,8 +283,25 @@ def _launch_worker():
             else:
                 pipe.enable_model_cpu_offload()
 
+        # Run VAE on CUDA in float32 to prevent T4 GPU bfloat16/fp16 NaN underflow/overflow
+        vae_device = "cuda" if vram_gb < 38.0 else pipe.device
+        pipe.vae.to(device=vae_device, dtype=torch.float32)
         pipe.vae.enable_slicing()
         pipe.vae.enable_tiling()
+
+        _orig_vae_encode = pipe.vae.encode
+        def _safe_vae_encode(x, *args, **kwargs):
+            return _orig_vae_encode(x.to(dtype=pipe.vae.dtype), *args, **kwargs)
+        pipe.vae.encode = _safe_vae_encode
+
+        _orig_vae_decode = pipe.vae.decode
+        def _safe_vae_decode(latents, *args, **kwargs):
+            if torch.isnan(latents).any() or torch.isinf(latents).any():
+                print("[CatVTON-Flux] Warning: latents contained NaN/Inf, sanitizing before VAE decode...")
+                latents = torch.nan_to_num(latents, nan=0.0, posinf=1.0, neginf=-1.0)
+            return _orig_vae_decode(latents.to(dtype=pipe.vae.dtype), *args, **kwargs)
+        pipe.vae.decode = _safe_vae_decode
+
         return pipe
 
     def normalize_category(category: str) -> str:

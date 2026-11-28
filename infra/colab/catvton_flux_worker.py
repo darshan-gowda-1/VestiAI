@@ -203,7 +203,6 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
             torch_dtype=torch.bfloat16,
             token=HF_TOKEN,
         )
-        pipe.vae.to("cuda")
     else:
         pipe = FluxFillPipeline.from_pretrained(
             BASE_FLUX_REPO,
@@ -217,8 +216,25 @@ def _load_denoiser_pipe(quantized: bool, vram_gb: float):
         else:
             pipe.enable_model_cpu_offload()
 
+    # Run VAE on CUDA in float32 to prevent T4 GPU bfloat16/fp16 NaN underflow/overflow
+    vae_device = "cuda" if vram_gb < 38.0 else pipe.device
+    pipe.vae.to(device=vae_device, dtype=torch.float32)
     pipe.vae.enable_slicing()
     pipe.vae.enable_tiling()
+
+    _orig_vae_encode = pipe.vae.encode
+    def _safe_vae_encode(x, *args, **kwargs):
+        return _orig_vae_encode(x.to(dtype=pipe.vae.dtype), *args, **kwargs)
+    pipe.vae.encode = _safe_vae_encode
+
+    _orig_vae_decode = pipe.vae.decode
+    def _safe_vae_decode(latents, *args, **kwargs):
+        if torch.isnan(latents).any() or torch.isinf(latents).any():
+            print("[CatVTON-Flux] Warning: latents contained NaN/Inf, sanitizing before VAE decode...")
+            latents = torch.nan_to_num(latents, nan=0.0, posinf=1.0, neginf=-1.0)
+        return _orig_vae_decode(latents.to(dtype=pipe.vae.dtype), *args, **kwargs)
+    pipe.vae.decode = _safe_vae_decode
+
     return pipe
 
 
