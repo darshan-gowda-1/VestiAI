@@ -59,7 +59,7 @@ def _setup_environment() -> None:
         (
             "import sys; sys.path.insert(0, '/tmp/leffa_repo'); "
             "import torch, diffusers, accelerate, transformers, einops, fvcore, omegaconf, "
-            "onnxruntime, cv2, numpy, scipy, skimage, timm, fastapi, uvicorn, multipart, huggingface_hub; "
+            "onnxruntime, cv2, numpy, scipy, skimage, timm, fastapi, uvicorn, multipart, huggingface_hub, av; "
             "from leffa.model import LeffaModel; from leffa.inference import LeffaInference; "
             "from leffa_utils.densepose_predictor import DensePosePredictor"
         ),
@@ -89,6 +89,7 @@ def _setup_environment() -> None:
                 "fastapi",
                 "uvicorn",
                 "python-multipart",
+                "av",
             ],
             check=True,
         )
