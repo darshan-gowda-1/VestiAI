@@ -22,7 +22,7 @@ python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.2.1
 
-# HTTP Client (for CatVTON Worker & ComfyUI Bridge)
+# HTTP Client (for External Leffa GPU Worker)
 httpx==0.28.1
 
 # Background Jobs

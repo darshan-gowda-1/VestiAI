@@ -10,7 +10,7 @@ export function Footer() {
               VestiAI
             </span>
             <p className="mt-3 max-w-sm text-xs leading-relaxed text-muted-foreground">
-              An editorial virtual fitting room powered by ComfyUI_CatVTON_Wrapper
+              An editorial virtual fitting room powered by franciszzj/Leffa
               diffusion synthesis. Still-image garment visualization designed with
               respect for personal identity and privacy.
             </p>
@@ -59,7 +59,7 @@ export function Footer() {
             © 2026 VestiAI
           </span>
           <span className="font-mono">
-            Engine: ComfyUI_CatVTON_Wrapper (CatVTON · SD Inpainting)
+            Engine: franciszzj/Leffa (VITON-HD · DressCode)
           </span>
         </div>
       </div>

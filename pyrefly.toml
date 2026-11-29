@@ -14,8 +14,7 @@ project-excludes = [
 
 search-path = [
     "apps/api",
-    "infra/catvton",
-    "infra/comfyui",
+    "infra/leffa",
 ]
 
 python-interpreter-path = "apps/api/venv/Scripts/python.exe"
@@ -28,11 +27,20 @@ ignore-missing-imports = [
     "huggingface_hub",
     "scipy",
     "scipy.*",
-    "fashn_human_parser",
     "torch",
     "torch.*",
     "torchvision",
     "torchvision.*",
     "cv2",
     "numpy",
+    "leffa",
+    "leffa.*",
+    "leffa_utils",
+    "leffa_utils.*",
+    "preprocess",
+    "preprocess.*",
+    "densepose",
+    "densepose.*",
+    "detectron2",
+    "detectron2.*",
 ]

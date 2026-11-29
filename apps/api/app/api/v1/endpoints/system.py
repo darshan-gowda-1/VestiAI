@@ -1,5 +1,5 @@
 """
-VestiAI API v1 - Admin, System Status, External CatVTON GPU Connection & Local Storage Endpoints
+VestiAI API v1 - Admin, System Status, External Leffa GPU Connection & Local Storage Endpoints
 """
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -49,7 +49,7 @@ def _build_system_status_payload() -> dict:
 
 @router.get("/system/status")
 async def system_status():
-    """Return non-sensitive AI provider, CatVTON GPU / ComfyUI bridge, and infrastructure status."""
+    """Return non-sensitive AI provider, Leffa GPU worker, and infrastructure status."""
     return _build_system_status_payload()
 
 
@@ -58,7 +58,7 @@ async def connect_remote_gpu(
     payload: RemoteGPUConnectRequest,
     current_user: User = Depends(get_current_user),
 ):
-    """Validate, probe (/health or ComfyUI /system_stats), and activate ComfyUI_CatVTON_Wrapper GPU worker."""
+    """Validate, probe (/health), and activate the franciszzj/Leffa GPU worker."""
     try:
         health_info = await probe_remote_gpu(payload.url, payload.token or "")
     except ValueError as exc:
@@ -70,9 +70,8 @@ async def connect_remote_gpu(
         url=payload.url,
         token=payload.token or "",
         gpu_name=str(health_info.get("gpu_name") or "CUDA GPU"),
-        model_name=str(health_info.get("model") or "comfyui-catvton-wrapper"),
+        model_name=str(health_info.get("model") or "franciszzj-leffa"),
         vram_gb=float(health_info.get("vram_gb") or 0.0),
-        mode=str(health_info.get("mode") or "direct"),
     )
     return _build_system_status_payload()
 
@@ -81,7 +80,7 @@ async def connect_remote_gpu(
 async def disconnect_remote_gpu(
     current_user: User = Depends(get_current_user),
 ):
-    """Disconnect the runtime external CatVTON GPU worker."""
+    """Disconnect the runtime external Leffa GPU worker."""
     clear_runtime_remote_gpu()
     return _build_system_status_payload()
 

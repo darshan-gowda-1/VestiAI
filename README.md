@@ -1,36 +1,27 @@
-# VestiAI — AI Virtual Try-On Platform (`ComfyUI_CatVTON_Wrapper`)
+# VestiAI
 
-> Upload your photo. Pick a garment (plus optional mask & wrapper tuning). Generate photorealistic virtual try-on previews powered exclusively by [`chflame163/ComfyUI_CatVTON_Wrapper`](https://github.com/chflame163/ComfyUI_CatVTON_Wrapper).
+Editorial virtual try-on platform powered exclusively by **[`franciszzj/Leffa`](https://github.com/franciszzj/Leffa)** (*Learning Flow Fields in Attention*) running on external Kaggle / Google Colab GPUs over a Cloudflare Tunnel.
 
-## Architecture
+## Highlights
 
+- **Single Unified Model**: `franciszzj/Leffa` (`virtual_tryon.pth` VITON-HD for upper body + `virtual_tryon_dc.pth` DressCode for dresses & lower body) with DensePose + HumanParsing + OpenPose conditioning.
+- **Zero-Cost GPU Execution**: Launch `infra/leffa/kaggle_leffa_cell.py` (or `infra/leffa/VestiAI_Leffa_GPU.ipynb`) on Kaggle T4 x2 or Google Colab T4.
+- **Masking & Tuning**: Automatic agnostic category masking by default, plus optional custom PNG mask upload (`POST /api/v1/uploads/mask`), `leffa_model_type` (`auto` / `viton_hd` / `dress_code`), `ref_acceleration`, `repaint`, `preprocess_garment`, `steps`, `scale`, and `seed`.
+
+## Local Development
+
+### 1. Backend (`apps/api`)
+```powershell
+Push-Location apps\api
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Next.js 16 Frontend (apps/web)
-        │ REST API
-FastAPI Backend (apps/api)
-├── Auth · Uploads (person / garment / mask) · Try-On Jobs · Products
-└── CatVTONRemoteProvider
-      ├── Direct PyTorch Kaggle / Colab Worker (infra/catvton/)
-      └── ComfyUI Server HTTP Bridge (infra/comfyui/)
+
+### 2. Frontend (`apps/web`)
+```powershell
+Push-Location apps\web
+npm.cmd run dev -- -p 3000 -H 127.0.0.1
 ```
 
-## Quick Start
-
-1. **Configure `.env`**: copy `.env.example` to `.env` if needed (defaults to local SQLite + local disk storage in dev).
-2. **Backend** (`apps/api`):
-   ```bash
-   cd apps/api
-   python -m venv venv
-   venv\Scripts\activate
-   pip install -r requirements.txt
-   uvicorn app.main:app --reload --port 8000
-   ```
-3. **Frontend** (`apps/web`):
-   ```bash
-   cd apps/web
-   npm install
-   npm run dev
-   ```
-4. **Connect GPU (`chflame163/ComfyUI_CatVTON_Wrapper`)**:
-   - **Kaggle / Colab 1-Cell PyTorch Worker**: copy `infra/catvton/kaggle_catvton_wrapper_cell.py` into a Kaggle (`GPU T4 x2` + `Internet On`) or Colab (`T4 GPU`) cell, run it, and paste the **Tunnel URL** & **Worker Token** into **Studio → Connect CatVTON GPU**.
-   - **ComfyUI Server Bridge**: expose your ComfyUI server (`http://127.0.0.1:8188` with `ComfyUI_CatVTON_Wrapper` installed) via Cloudflare Tunnel / HTTPS and connect it directly in Studio. See `infra/comfyui/README.md`.
+### 3. Connect External Leffa GPU
+1. Run `infra/leffa/kaggle_leffa_cell.py` in a Kaggle or Google Colab GPU cell.
+2. Open `http://127.0.0.1:3000/studio`, click **Connect Leffa GPU**, and paste the printed Tunnel URL and Worker Token.

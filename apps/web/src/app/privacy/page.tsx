@@ -34,7 +34,7 @@ export default function PrivacyPage() {
               2. AI Inference Processing
             </h2>
             <p className="mt-2">
-              To synthesize virtual fittings, VestiAI transmits your uploaded portrait, garment reference, and optional mask solely during processing to your connected external CatVTON GPU worker or ComfyUI bridge instance. Explicit consent is recorded prior to submission.
+              To synthesize virtual fittings, VestiAI transmits your uploaded portrait, garment reference, and optional mask solely during processing to your connected external Leffa GPU worker. Explicit consent is recorded prior to submission.
             </p>
           </section>
 

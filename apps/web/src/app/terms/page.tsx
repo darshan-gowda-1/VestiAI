@@ -34,7 +34,7 @@ export default function TermsPage() {
               2. AI-Generated Preview Disclaimer
             </h2>
             <p className="mt-2">
-              Virtual fittings are generative visual previews produced by chflame163/ComfyUI_CatVTON_Wrapper diffusion synthesis. VestiAI does not measure body dimensions, simulate fabric physics, or guarantee exact garment fit or colour match in physical reality.
+              Virtual fittings are generative visual previews produced by franciszzj/Leffa diffusion synthesis. VestiAI does not measure body dimensions, simulate fabric physics, or guarantee exact garment fit or colour match in physical reality.
             </p>
           </section>
 

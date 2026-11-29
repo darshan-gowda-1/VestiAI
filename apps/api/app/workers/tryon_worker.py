@@ -1,6 +1,6 @@
 """
 VestiAI Background Try-On Worker Task (Celery + In-Process Async Fallback)
-Routes exclusively to ComfyUI_CatVTON_Wrapper via CatVTONRemoteProvider (or test MockProvider).
+Routes exclusively to franciszzj/Leffa via RemoteGPUProvider (or test MockProvider).
 """
 import asyncio
 import logging
@@ -31,13 +31,15 @@ async def process_tryon_async(
     job_id_str: str,
     garment_note: Optional[str] = None,
     mask_image_id: Optional[str] = None,
-    mask_grow: int = 25,
-    steps: int = 40,
-    cfg: float = 2.5,
-    mixed_precision: str = "fp16",
+    leffa_model_type: str = "auto",
+    ref_acceleration: bool = False,
+    repaint: bool = False,
+    preprocess_garment: bool = False,
+    steps: int = 35,
+    scale: float = 2.5,
     seed: int = 42,
 ) -> None:
-    """Async execution logic for ComfyUI_CatVTON_Wrapper try-on generation."""
+    """Async execution logic for franciszzj/Leffa try-on generation."""
     job_id = uuid.UUID(job_id_str)
 
     async with async_session_factory() as session:
@@ -103,7 +105,7 @@ async def process_tryon_async(
             if garment_img_bytes is None:
                 raise ValueError("Either a garment image or catalogue product must be provided")
 
-            # 4. Build metadata/prompt context and dispatch to ComfyUI_CatVTON_Wrapper
+            # 4. Build metadata/prompt context and dispatch to franciszzj/Leffa
             parts = [part for part in (product_desc, garment_note) if part]
             combined_note = " ".join(parts) if parts else None
             prompt = build_prompt(job.category, combined_note)
@@ -123,10 +125,12 @@ async def process_tryon_async(
                 category=job.category,
                 garment_description=garment_desc,
                 mask_image=mask_img_bytes,
-                mask_grow=mask_grow,
+                leffa_model_type=leffa_model_type,
+                ref_acceleration=ref_acceleration,
+                repaint=repaint,
+                preprocess_garment=preprocess_garment,
                 steps=steps,
-                cfg=cfg,
-                mixed_precision=mixed_precision,
+                scale=scale,
                 seed=seed,
             )
 
@@ -181,10 +185,12 @@ def process_tryon_task(
             job_id_str,
             garment_note=garment_note,
             mask_image_id=opts.get("mask_image_id"),
-            mask_grow=int(opts.get("mask_grow", 25)),
-            steps=int(opts.get("steps", 40)),
-            cfg=float(opts.get("cfg", 2.5)),
-            mixed_precision=str(opts.get("mixed_precision", "fp16")),
+            leffa_model_type=str(opts.get("leffa_model_type", "auto")),
+            ref_acceleration=bool(opts.get("ref_acceleration", False)),
+            repaint=bool(opts.get("repaint", False)),
+            preprocess_garment=bool(opts.get("preprocess_garment", False)),
+            steps=int(opts.get("steps", 35)),
+            scale=float(opts.get("scale", 2.5)),
             seed=int(opts.get("seed", 42)),
         )
     )

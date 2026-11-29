@@ -105,10 +105,12 @@ export interface CreateTryOnRequest {
   productId?: string;
   category: GarmentCategory;
   resolution?: Resolution;
-  maskGrow?: number;
+  leffaModelType?: "auto" | "viton_hd" | "dress_code";
+  refAcceleration?: boolean;
+  repaint?: boolean;
+  preprocessGarment?: boolean;
   steps?: number;
-  cfg?: number;
-  mixedPrecision?: "fp16" | "bf16" | "fp32";
+  scale?: number;
   seed?: number;
 }
 

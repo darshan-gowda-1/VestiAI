@@ -29,21 +29,14 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_ENABLED: bool = False
 
-    # AI Virtual Try-On Provider (chflame163/ComfyUI_CatVTON_Wrapper)
-    # "auto" -> routes to connected Kaggle/Colab CatVTON Worker or ComfyUI Server Bridge
+    # AI Virtual Try-On Provider (franciszzj/Leffa)
+    # "auto" -> routes to connected Kaggle/Colab Leffa GPU Worker
     AI_PROVIDER: str = "auto"
     ALLOW_MOCK_PROVIDER: bool = False
 
-    # External CatVTON GPU / ComfyUI Server URL (Cloudflare Tunnel / HTTPS / LAN)
+    # External Leffa GPU Worker URL (Cloudflare Tunnel / HTTPS)
     REMOTE_GPU_URL: str = ""
     REMOTE_GPU_TOKEN: str = ""
-
-    # ComfyUI HTTP Bridge Configuration
-    COMFYUI_WORKFLOW_PATH: str = "infra/comfyui/workflows/catvton_api.json"
-    COMFYUI_NODE_MAP_PATH: str = "infra/comfyui/workflows/node_map.json"
-    COMFYUI_MAX_LONG_EDGE: int = 1024
-    COMFYUI_TIMEOUT_SECONDS: int = 900
-    COMFYUI_POLL_INTERVAL_SECONDS: float = 2.0
 
     # Cloudflare R2
     R2_ACCOUNT_ID: str = ""

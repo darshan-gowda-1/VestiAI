@@ -20,7 +20,7 @@ class TryOnResult:
 
 
 class VirtualTryOnProvider(ABC):
-    """Abstract base class for virtual try-on AI providers (ComfyUI_CatVTON_Wrapper)."""
+    """Abstract base class for virtual try-on AI providers (franciszzj/Leffa)."""
 
     @abstractmethod
     async def generate_tryon(
@@ -32,13 +32,15 @@ class VirtualTryOnProvider(ABC):
         category: str = "jacket",
         garment_description: Optional[str] = None,
         mask_image: Optional[bytes] = None,
-        mask_grow: int = 25,
-        steps: int = 40,
-        cfg: float = 2.5,
-        mixed_precision: str = "fp16",
+        leffa_model_type: str = "auto",
+        ref_acceleration: bool = False,
+        repaint: bool = False,
+        preprocess_garment: bool = False,
+        steps: int = 35,
+        scale: float = 2.5,
         seed: int = 42,
     ) -> TryOnResult:
-        """Generate a virtual try-on image using ComfyUI_CatVTON_Wrapper or test mock."""
+        """Generate a virtual try-on image using franciszzj/Leffa or test mock."""
         pass
 
     @abstractmethod

@@ -76,10 +76,12 @@ class TryOnCreateRequest(BaseModel):
     category: str = Field(..., pattern="^(tshirt|shirt|jacket|dress|trousers|skirt)$")
     resolution: str = Field("720p", pattern="^(480p|720p)$")
     garment_note: Optional[str] = Field(None, max_length=240)
-    mask_grow: int = Field(25, ge=-100, le=150)
-    steps: int = Field(40, ge=10, le=80)
-    cfg: float = Field(2.5, ge=0.0, le=14.0)
-    mixed_precision: str = Field("fp16", pattern="^(fp16|bf16|fp32)$")
+    leffa_model_type: str = Field("auto", pattern="^(auto|viton_hd|dress_code)$")
+    ref_acceleration: bool = False
+    repaint: bool = False
+    preprocess_garment: bool = False
+    steps: int = Field(35, ge=10, le=80)
+    scale: float = Field(2.5, ge=0.0, le=14.0)
     seed: int = Field(42, ge=-1, le=2147483647)
 
 

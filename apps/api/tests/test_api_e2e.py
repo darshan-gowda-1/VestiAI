@@ -1,5 +1,5 @@
 """
-End-to-End API Integration Tests for VestiAI (ComfyUI_CatVTON_Wrapper Architecture)
+End-to-End API Integration Tests for VestiAI (franciszzj/Leffa Architecture)
 Tests auth, person/garment/mask uploads, catalogue, try-on lifecycle, remote GPU bridge, and ownership isolation.
 """
 from io import BytesIO
@@ -87,7 +87,7 @@ def test_full_tryon_pipeline_with_mask_and_ownership(monkeypatch):
         assert m_up.json()["content_type"] == "image/png"
         mask_id = m_up.json()["id"]
 
-        # 4. Create try-on job with ComfyUI_CatVTON_Wrapper parameters
+        # 4. Create try-on job with franciszzj/Leffa parameters
         tryon_res = client.post(
             "/api/v1/tryons",
             headers=headers_a,
@@ -97,10 +97,12 @@ def test_full_tryon_pipeline_with_mask_and_ownership(monkeypatch):
                 "mask_image_id": mask_id,
                 "category": "jacket",
                 "resolution": "720p",
-                "mask_grow": 25,
-                "steps": 40,
-                "cfg": 2.5,
-                "mixed_precision": "fp16",
+                "leffa_model_type": "viton_hd",
+                "ref_acceleration": True,
+                "repaint": False,
+                "preprocess_garment": False,
+                "steps": 35,
+                "scale": 2.5,
                 "seed": 42,
             },
         )
@@ -123,13 +125,12 @@ def test_full_tryon_pipeline_with_mask_and_ownership(monkeypatch):
         forbidden_get = client.get(f"/api/v1/tryons/{job_id}", headers=headers_b)
         assert forbidden_get.status_code == 404
 
-        # 7. Test runtime CatVTON GPU connect & disconnect endpoints cleanly
+        # 7. Test runtime Leffa GPU connect & disconnect endpoints cleanly
         async def mock_probe(url, token=""):
             return {
                 "status": "healthy",
-                "service": "vestiai-catvton-worker",
-                "model": "comfyui-catvton-wrapper",
-                "mode": "direct",
+                "service": "vestiai-leffa-worker",
+                "model": "franciszzj-leffa",
                 "gpu_name": "Tesla T4",
                 "vram_gb": 15.0,
             }
@@ -143,7 +144,6 @@ def test_full_tryon_pipeline_with_mask_and_ownership(monkeypatch):
         assert conn_res.status_code == 200
         assert conn_res.json()["remote_gpu_configured"] is True
         assert conn_res.json()["remote_gpu_name"] == "Tesla T4"
-        assert conn_res.json()["remote_gpu_mode"] == "direct"
 
         disc_res = client.delete("/api/v1/system/remote-gpu", headers=headers_a)
         assert disc_res.status_code == 200

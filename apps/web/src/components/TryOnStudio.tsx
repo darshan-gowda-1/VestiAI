@@ -20,7 +20,7 @@ import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
-type Precision = "fp16" | "bf16" | "fp32";
+type LeffaModelType = "auto" | "viton_hd" | "dress_code";
 type Status = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
 const CATEGORIES: { id: Category; label: string }[] = [
@@ -46,14 +46,16 @@ export default function TryOnStudio() {
   const [garmentPreview, setGarmentPreview] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
 
-  // Optional custom binary mask & CatVTONWrapper tuning parameters
+  // Optional custom binary mask & franciszzj/Leffa tuning parameters
   const [maskFile, setMaskFile] = useState<File | null>(null);
   const [maskPreview, setMaskPreview] = useState<string | null>(null);
   const [tuningOpen, setTuningOpen] = useState(false);
-  const [maskGrow, setMaskGrow] = useState<number>(25);
-  const [steps, setSteps] = useState<number>(40);
-  const [cfg, setCfg] = useState<number>(2.5);
-  const [mixedPrecision, setMixedPrecision] = useState<Precision>("fp16");
+  const [leffaModelType, setLeffaModelType] = useState<LeffaModelType>("auto");
+  const [refAcceleration, setRefAcceleration] = useState<boolean>(false);
+  const [repaint, setRepaint] = useState<boolean>(false);
+  const [preprocessGarment, setPreprocessGarment] = useState<boolean>(false);
+  const [steps, setSteps] = useState<number>(35);
+  const [scale, setScale] = useState<number>(2.5);
   const [seed, setSeed] = useState<number>(42);
 
   const [category, setCategory] = useState<Category>("jacket");
@@ -196,7 +198,7 @@ export default function TryOnStudio() {
     }
     if (systemStatus && !systemStatus.remote_gpu_configured && systemStatus.provider !== "mock") {
       setGpuDrawerOpen(true);
-      setError("Connect your Kaggle/Colab CatVTON GPU worker or ComfyUI bridge URL first.");
+      setError("Connect your Kaggle/Colab Leffa GPU worker URL first.");
       return;
     }
 
@@ -224,7 +226,7 @@ export default function TryOnStudio() {
       }
 
       setStatus("queued");
-      setStatusMessage("Enqueued CatVTON Wrapper fitting job...");
+      setStatusMessage("Enqueued franciszzj/Leffa fitting job...");
 
       const job = await api.tryons.create({
         person_image_id: personUpload.id,
@@ -233,22 +235,24 @@ export default function TryOnStudio() {
         product_id: selectedProduct?.id,
         category,
         resolution,
-        mask_grow: maskGrow,
+        leffa_model_type: leffaModelType,
+        ref_acceleration: refAcceleration,
+        repaint,
+        preprocess_garment: preprocessGarment,
         steps,
-        cfg,
-        mixed_precision: mixedPrecision,
+        scale,
         seed,
         ...(garmentNote.trim() ? { garment_note: garmentNote.trim() } : {}),
       });
 
       setStatus("processing");
       setStatusMessage(
-        `Running ComfyUI_CatVTON_Wrapper on ${systemStatus?.remote_gpu_name || "External GPU"} (${systemStatus?.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch"})...`
+        `Running franciszzj/Leffa on ${systemStatus?.remote_gpu_name || "External GPU"}...`
       );
 
       const finalJob = await api.tryons.poll(job.id, (update) => {
         if (update.status === "processing") {
-          setStatusMessage("Synthesizing garment fit with CatVTONPipeline & sd-vae-ft-mse...");
+          setStatusMessage("Synthesizing garment fit with Leffa (DensePose + VITON-HD / DressCode)...");
         }
       });
 
@@ -279,7 +283,7 @@ export default function TryOnStudio() {
     e.preventDefault();
     const cleanedUrl = gpuUrl
       .trim()
-      .replace(/^(?:tunnel\s*url|worker\s*url|comfyui\s*url|url)\s*:\s*/i, "")
+      .replace(/^(?:tunnel\s*url|worker\s*url|url)\s*:\s*/i, "")
       .trim()
       .replace(/\/+$/, "");
     const cleanedToken = gpuToken
@@ -291,7 +295,7 @@ export default function TryOnStudio() {
 
     if (!cleanedUrl) {
       setGpuMessageIsError(true);
-      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL (or ComfyUI server URL).");
+      setGpuMessage("Enter the https://....trycloudflare.com Tunnel URL printed by the Leffa cell.");
       return;
     }
 
@@ -325,12 +329,11 @@ export default function TryOnStudio() {
       const updated = await api.system.connectRemoteGpu(cleanedUrl, cleanedToken);
       setSystemStatus(updated);
       setGpuMessageIsError(false);
-      const modeLabel = updated.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch";
       setGpuMessage(
-        `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} · ComfyUI_CatVTON_Wrapper (${modeLabel}).`
+        `Connected to ${updated.remote_gpu_name || "External CUDA GPU"} · franciszzj/Leffa.`
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not connect to external CatVTON GPU.";
+      const msg = err instanceof Error ? err.message : "Could not connect to external Leffa GPU.";
       setGpuMessageIsError(true);
       setGpuMessage(msg);
     } finally {
@@ -347,7 +350,7 @@ export default function TryOnStudio() {
       const updated = await api.system.disconnectRemoteGpu();
       setSystemStatus(updated);
       setGpuMessageIsError(false);
-      setGpuMessage("Disconnected external CatVTON GPU.");
+      setGpuMessage("Disconnected external Leffa GPU.");
     } catch (err: unknown) {
       setGpuMessageIsError(true);
       setGpuMessage(err instanceof Error ? err.message : "Failed to disconnect external GPU.");
@@ -405,14 +408,12 @@ export default function TryOnStudio() {
             />
             <span className="text-muted-foreground">
               {!systemStatus
-                ? "Checking CatVTON Engine..."
+                ? "Checking Leffa Engine..."
                 : systemStatus.provider === "mock"
                 ? "Local Mock Mode Active"
                 : systemStatus.remote_gpu_configured
-                ? `CatVTON Wrapper · ${systemStatus.remote_gpu_name || "CUDA"} (${
-                    systemStatus.remote_gpu_mode === "comfyui" ? "ComfyUI Bridge" : "Direct PyTorch"
-                  })`
-                : "CatVTON GPU Disconnected — Connect Kaggle/Colab or ComfyUI"}
+                ? `franciszzj/Leffa · ${systemStatus.remote_gpu_name || "CUDA"}`
+                : "Leffa GPU Disconnected — Connect Kaggle / Colab"}
             </span>
           </div>
         </div>
@@ -429,7 +430,7 @@ export default function TryOnStudio() {
           >
             <Cpu className="h-3 w-3" strokeWidth={1.5} />
             <span>
-              {systemStatus?.remote_gpu_configured ? "CatVTON GPU Live" : "Connect CatVTON GPU"}
+              {systemStatus?.remote_gpu_configured ? "Leffa GPU Live" : "Connect Leffa GPU"}
             </span>
           </button>
 
@@ -443,42 +444,32 @@ export default function TryOnStudio() {
         </div>
       </div>
 
-      {/* Collapsible Kaggle / Colab / ComfyUI CatVTON Connection Drawer */}
+      {/* Collapsible Kaggle / Colab Leffa Connection Drawer */}
       {gpuDrawerOpen && (
         <div className="border border-border bg-surface/60 p-5 text-xs space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
-                ComfyUI_CatVTON_Wrapper GPU Bridge (Kaggle / Colab / ComfyUI)
+                franciszzj/Leffa GPU Worker (Kaggle / Google Colab)
               </p>
-              <ul className="mt-2 space-y-1.5 text-[11px] text-muted-foreground max-w-3xl">
-                <li>
-                  • <strong className="text-foreground">Option 1 — Kaggle / Colab Direct Worker</strong>: enable{" "}
-                  <strong>GPU T4 x2 + Internet On</strong> in Kaggle (or T4 GPU in Colab), paste{" "}
-                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/catvton/kaggle_catvton_wrapper_cell.py
-                  </code>{" "}
-                  into one cell (or upload{" "}
-                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    infra/catvton/VestiAI_CatVTON_Wrapper_GPU.ipynb
-                  </code>
-                  ), Run, and paste the printed Tunnel URL &amp; Worker Token.
-                </li>
-                <li>
-                  • <strong className="text-foreground">Option 2 — ComfyUI HTTP Bridge</strong>: paste your tunneled ComfyUI URL running{" "}
-                  <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
-                    chflame163/ComfyUI_CatVTON_Wrapper
-                  </code>{" "}
-                  (token optional). VestiAI auto-detects ComfyUI via{" "}
-                  <code className="font-mono">/system_stats</code> and dispatches your API workflow.
-                </li>
-              </ul>
+              <p className="mt-2 text-[11px] text-muted-foreground max-w-3xl">
+                Enable <strong className="text-foreground">GPU T4 x2 + Internet On</strong> in Kaggle (or{" "}
+                <strong className="text-foreground">T4 GPU</strong> in Colab), paste{" "}
+                <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                  infra/leffa/kaggle_leffa_cell.py
+                </code>{" "}
+                into one cell (or upload{" "}
+                <code className="border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+                  infra/leffa/VestiAI_Leffa_GPU.ipynb
+                </code>
+                ), Run, and paste the printed Tunnel URL &amp; Worker Token below.
+              </p>
             </div>
             <button
               type="button"
               onClick={() => setGpuDrawerOpen(false)}
               className="text-muted-foreground hover:text-foreground"
-              aria-label="Close CatVTON GPU panel"
+              aria-label="Close Leffa GPU panel"
             >
               <X className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -487,7 +478,7 @@ export default function TryOnStudio() {
           <form onSubmit={handleConnectRemoteGpu} className="grid gap-3 sm:grid-cols-12 items-end">
             <div className="sm:col-span-6">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Tunnel URL / ComfyUI URL
+                Tunnel URL
               </label>
               <input
                 type="text"
@@ -500,7 +491,7 @@ export default function TryOnStudio() {
 
             <div className="sm:col-span-3">
               <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Worker Token (Blank for ComfyUI)
+                Worker Token
               </label>
               <input
                 type="password"
@@ -794,7 +785,7 @@ export default function TryOnStudio() {
             />
           </div>
 
-          {/* Collapsible Optional Mask & CatVTONWrapper Tuning */}
+          {/* Collapsible Optional Mask & Leffa Tuning */}
           <div className="mt-4 border-t border-border pt-3">
             <button
               type="button"
@@ -803,7 +794,7 @@ export default function TryOnStudio() {
             >
               <span className="inline-flex items-center gap-1.5">
                 <SlidersHorizontal className="h-3 w-3 text-accent" />
-                <span>Mask &amp; CatVTONWrapper Tuning</span>
+                <span>Mask &amp; Leffa Tuning</span>
               </span>
               {tuningOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
@@ -836,7 +827,7 @@ export default function TryOnStudio() {
                       onClick={() => maskInputRef.current?.click()}
                       className="flex-1 border border-dashed border-border bg-card px-2.5 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground hover:border-foreground hover:text-foreground"
                     >
-                      {maskFile ? `Custom: ${maskFile.name}` : "Auto Category Mask (Click to Upload Custom PNG)"}
+                      {maskFile ? `Custom: ${maskFile.name}` : "Auto Agnostic Mask (Click to Upload PNG)"}
                     </button>
                     {maskPreview && (
                       <img src={maskPreview} alt="Custom mask" className="h-9 w-9 border border-border object-cover" />
@@ -847,16 +838,17 @@ export default function TryOnStudio() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="block font-mono text-[10px] uppercase text-muted-foreground">
-                      Mask Grow ({maskGrow}px)
+                      Model Variant
                     </label>
-                    <input
-                      type="number"
-                      min={-50}
-                      max={100}
-                      value={maskGrow}
-                      onChange={(e) => setMaskGrow(Number(e.target.value))}
+                    <select
+                      value={leffaModelType}
+                      onChange={(e) => setLeffaModelType(e.target.value as LeffaModelType)}
                       className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
-                    />
+                    >
+                      <option value="auto">Auto (VITON-HD / DressCode)</option>
+                      <option value="viton_hd">VITON-HD (Upper)</option>
+                      <option value="dress_code">DressCode (Full/Lower)</option>
+                    </select>
                   </div>
                   <div>
                     <label className="block font-mono text-[10px] uppercase text-muted-foreground">
@@ -873,45 +865,57 @@ export default function TryOnStudio() {
                   </div>
                   <div>
                     <label className="block font-mono text-[10px] uppercase text-muted-foreground">
-                      CFG Scale
+                      Guidance Scale
                     </label>
                     <input
                       type="number"
                       step={0.5}
                       min={1.0}
                       max={10.0}
-                      value={cfg}
-                      onChange={(e) => setCfg(Number(e.target.value))}
+                      value={scale}
+                      onChange={(e) => setScale(Number(e.target.value))}
                       className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
                     />
                   </div>
                   <div>
                     <label className="block font-mono text-[10px] uppercase text-muted-foreground">
-                      Precision
+                      Seed (-1 for Random)
                     </label>
-                    <select
-                      value={mixedPrecision}
-                      onChange={(e) => setMixedPrecision(e.target.value as Precision)}
+                    <input
+                      type="number"
+                      min={-1}
+                      value={seed}
+                      onChange={(e) => setSeed(Number(e.target.value))}
                       className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
-                    >
-                      <option value="fp16">fp16 (Recommended T4)</option>
-                      <option value="bf16">bf16 (L4 / A100)</option>
-                      <option value="fp32">fp32</option>
-                    </select>
+                    />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-mono text-[10px] uppercase text-muted-foreground">
-                    Seed (-1 for Random)
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={refAcceleration}
+                      onChange={(e) => setRefAcceleration(e.target.checked)}
+                    />
+                    <span>Ref Acceleration (30% faster)</span>
                   </label>
-                  <input
-                    type="number"
-                    min={-1}
-                    value={seed}
-                    onChange={(e) => setSeed(Number(e.target.value))}
-                    className="mt-1 w-full border border-border bg-card px-2 py-1 font-mono text-xs"
-                  />
+                  <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={repaint}
+                      onChange={(e) => setRepaint(e.target.checked)}
+                    />
+                    <span>Repaint Boundary</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preprocessGarment}
+                      onChange={(e) => setPreprocessGarment(e.target.checked)}
+                    />
+                    <span>Preprocess Garment</span>
+                  </label>
                 </div>
               </div>
             )}
@@ -1014,7 +1018,7 @@ export default function TryOnStudio() {
                   Awaiting selection
                 </p>
                 <p className="mt-2 max-w-[220px] text-[11px] leading-relaxed text-muted-foreground">
-                  Connect your CatVTON GPU, supply portrait &amp; garment, confirm consent, and generate.
+                  Connect your Leffa GPU, supply portrait &amp; garment, confirm consent, and generate.
                 </p>
               </div>
             )}
@@ -1034,7 +1038,7 @@ export default function TryOnStudio() {
                   {consentAccepted && <Check className="h-3 w-3 text-accent" strokeWidth={2.5} />}
                 </span>
                 <span>
-                  I consent to processing my portrait with VestiAI&apos;s ComfyUI_CatVTON_Wrapper engine solely for this fitting preview.{" "}
+                  I consent to processing my portrait with VestiAI&apos;s franciszzj/Leffa engine solely for this fitting preview.{" "}
                   <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
                     Privacy Policy
                   </Link>

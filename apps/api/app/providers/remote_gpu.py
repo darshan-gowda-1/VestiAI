@@ -1,12 +1,9 @@
 """
-VestiAI AI Provider — Unified ComfyUI_CatVTON_Wrapper Remote Provider
-Supports BOTH:
-  1. Direct PyTorch Kaggle/Colab Worker (infra/catvton/kaggle_catvton_wrapper_cell.py -> /health + /tryon/async)
-  2. ComfyUI Server HTTP Bridge (chflame163/ComfyUI_CatVTON_Wrapper -> /system_stats + /upload/image + /prompt + /history + /view)
+VestiAI AI Provider — External franciszzj/Leffa GPU Worker
+Supports Kaggle / Google Colab Leffa worker endpoints (/health, /tryon/async, /tryon/status/{id}).
 """
 import asyncio
 import ipaddress
-import json
 import logging
 import re
 import time
@@ -15,115 +12,82 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.core.config import settings
 from app.providers.base import TryOnResult, VirtualTryOnProvider
-from app.providers.comfyui_bridge import (
-    ComfyUIClient,
-    build_comfyui_workflow,
-    encode_rgba_mask_png,
-    load_workflow_json,
-    resolve_comfy_path,
-)
-from app.providers.image_utils import inspect_image_size, normalize_to_jpeg, validate_and_format_output
+from app.providers.image_utils import normalize_to_jpeg
 
 logger = logging.getLogger("vestiai.providers.remote_gpu")
 
-NOTEBOOK_WEBPAGE_HOSTS = frozenset(
-    {
-        "colab.research.google.com",
-        "kaggle.com",
-        "www.kaggle.com",
-        "github.com",
-        "www.github.com",
-        "huggingface.co",
-        "www.huggingface.co",
-    }
-)
+_PRIVATE_HOST_EXACT = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254", "metadata.google.internal"}
+_WEBPAGE_HOSTS = {"colab.research.google.com", "www.kaggle.com", "kaggle.com", "github.com", "huggingface.co"}
+_TUNNEL_URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 
 
-def clean_worker_token(raw_token: str) -> str:
-    """Normalize pasted worker tokens (strip whitespace and optional 'Worker Token :' label)."""
-    cleaned = (raw_token or "").strip()
-    cleaned = re.sub(r"^(?:x-worker-token|worker\s*token|token)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
-    return cleaned.strip()
+def clean_worker_token(token: str) -> str:
+    """Strip whitespace and accidental 'Worker Token :' prefix copied from logs."""
+    cleaned = (token or "").strip()
+    if ":" in cleaned and cleaned.lower().startswith("worker token"):
+        cleaned = cleaned.split(":", 1)[1].strip()
+    return cleaned
 
 
 def validate_remote_gpu_url(raw_url: str) -> str:
-    """
-    Validate and normalize an external CatVTON worker or ComfyUI base URL.
-    Blocks non-HTTP(S) schemes, cloud metadata endpoints, and raw webpage URLs.
-    """
-    cleaned = (raw_url or "").strip()
-    cleaned = re.sub(r"^(?:tunnel\s*url|worker\s*url|comfyui\s*url|url)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = cleaned.strip().rstrip("/")
-    if not cleaned:
-        raise ValueError("Remote CatVTON GPU / ComfyUI URL cannot be empty")
+    """Normalize and validate an external Leffa GPU Worker URL against SSRF."""
+    candidate = (raw_url or "").strip()
+    if "://" in candidate and not candidate.lower().startswith("http"):
+        m = _TUNNEL_URL_RE.search(candidate)
+        if m:
+            candidate = m.group(0)
+    candidate = candidate.rstrip("/")
+    parsed = urlparse(candidate)
+    if parsed.scheme not in ("https", "http") or not parsed.netloc:
+        raise ValueError("Remote GPU URL must be a valid http(s):// Tunnel URL.")
 
-    parsed = urlparse(cleaned)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError("Remote URL must start with http:// or https://")
-
-    hostname = (parsed.hostname or "").lower()
-    if hostname in ("metadata.google.internal", "metadata"):
-        raise ValueError("Blocked cloud metadata hostname")
-    if hostname in NOTEBOOK_WEBPAGE_HOSTS:
+    host = (parsed.hostname or "").lower()
+    if host in _WEBPAGE_HOSTS:
         raise ValueError(
-            f"'{hostname}' is a webpage URL, not a running CatVTON GPU worker tunnel. "
-            "Run the Kaggle/Colab script (or ComfyUI tunnel) and paste the https://....trycloudflare.com Tunnel URL."
+            f"You pasted the {host} webpage URL instead of the worker Tunnel URL. "
+            "Paste the https://....trycloudflare.com URL printed by the Kaggle/Colab cell."
         )
 
+    if host in _PRIVATE_HOST_EXACT or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError(f"Private/local host '{host}' is blocked for remote GPU connections.")
+
     try:
-        ip = ipaddress.ip_address(hostname)
-        if ip.is_link_local:
-            raise ValueError("Blocked link-local metadata IP range")
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            raise ValueError(f"Private IP '{host}' is blocked for remote GPU connections.")
     except ValueError as exc:
-        if "Blocked" in str(exc):
+        if "blocked" in str(exc):
             raise
 
-    return cleaned
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def _looks_like_html(body_text: str, content_type: str = "") -> bool:
     ct = (content_type or "").lower()
-    lower = (body_text or "").lstrip()[:256].lower()
-    return "text/html" in ct or lower.startswith("<!doctype") or lower.startswith("<html")
+    head = (body_text or "").lstrip()[:200].lower()
+    return "text/html" in ct or head.startswith("<!doctype html") or head.startswith("<html")
 
 
 def format_remote_gpu_error(status_code: int, body_text: str, content_type: str = "") -> str:
-    """Turn raw HTTP/Cloudflare tunnel errors into clear actionable messages."""
-    if status_code == 401:
+    """Format actionable non-HTML error messages for Cloudflare/Leffa HTTP errors."""
+    if status_code == 530:
         return (
-            "External CatVTON worker rejected X-Worker-Token (401 Unauthorized). "
-            "Copy BOTH the Tunnel URL and Worker Token from the same active run."
+            "Cloudflare Tunnel returned HTTP 530 (the Kaggle/Colab cell stopped or restarted). "
+            "Re-run the Leffa cell and paste the new Tunnel URL & Worker Token."
         )
     if status_code == 524:
-        return (
-            "External GPU worker timed out behind Cloudflare (>100s, HTTP 524). "
-            "Use our async CatVTON worker cell and reconnect in Studio."
-        )
-    if status_code == 530 or (status_code in (502, 504) and _looks_like_html(body_text, content_type)):
-        return (
-            f"External CatVTON tunnel is offline or disconnected (HTTP {status_code}). "
-            "Re-run the Kaggle/Colab worker cell and reconnect the new Tunnel URL & Worker Token in Studio."
-        )
-    try:
-        payload = json.loads(body_text)
-        if isinstance(payload, dict) and payload.get("detail"):
-            return f"CatVTON worker error ({status_code}): {str(payload['detail'])[:260]}"
-    except ValueError:
-        pass
+        return "Cloudflare Tunnel timed out (HTTP 524). Re-try or enable Reference Acceleration."
+    if status_code == 401:
+        return "Worker Token rejected (HTTP 401). Verify X-Worker-Token matches the cell output."
     if _looks_like_html(body_text, content_type):
         return f"External GPU worker returned an HTML error page (HTTP {status_code}). Verify the worker is still running."
     compact = re.sub(r"\s+", " ", (body_text or "")).strip()[:220]
-    return f"CatVTON worker error ({status_code}): {compact or 'Unknown error'}"
+    return f"Leffa worker error ({status_code}): {compact or 'Unknown error'}"
 
 
 async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
-    """
-    Auto-detect either:
-      1. Direct PyTorch Kaggle/Colab CatVTON Worker (/health -> service == 'vestiai-catvton-worker')
-      2. ComfyUI + chflame163/ComfyUI_CatVTON_Wrapper Server (/system_stats + /object_info/CatVTONWrapper)
-    """
+    """Probe the remote Kaggle/Colab franciszzj/Leffa GPU Worker /health endpoint."""
     safe_url = validate_remote_gpu_url(base_url)
     clean_token = clean_worker_token(token)
     headers: dict[str, str] = {"X-Worker-Token": clean_token} if clean_token else {}
@@ -145,9 +109,8 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
                     await asyncio.sleep(2.0)
                     continue
         if last_exc is not None or res is None:
-            raise RuntimeError(f"Unable to reach CatVTON GPU / ComfyUI at {safe_url}: {last_exc}") from last_exc
+            raise RuntimeError(f"Unable to reach Leffa GPU worker at {safe_url}: {last_exc}") from last_exc
 
-    # If /health returned 200 JSON from our direct worker, validate it
     if res.status_code == 200:
         try:
             data = res.json()
@@ -155,25 +118,13 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
             content_type = res.headers.get("content-type", "unknown")
             raise RuntimeError(
                 f"Target /health returned non-JSON ({content_type}). "
-                "Verify your https://....trycloudflare.com Tunnel URL and that the worker cell is running."
+                "Verify your https://....trycloudflare.com Tunnel URL and that the Leffa worker cell is running."
             ) from exc
-        if isinstance(data, dict) and data.get("service") == "vestiai-catvton-worker":
-            return {**data, "mode": "direct"}
+        if isinstance(data, dict) and data.get("service") == "vestiai-leffa-worker":
+            return data
         raise RuntimeError(
-            "Connected URL returned an unrecognized /health payload (legacy workers are no longer supported; use ComfyUI_CatVTON_Wrapper worker)."
+            "Connected URL returned an unrecognized /health payload. Launch infra/leffa/kaggle_leffa_cell.py and connect its Tunnel URL."
         )
-
-    # Fallback probe: check if target is a ComfyUI server (port 8188 or tunnel)
-    if res.status_code == 404:
-        comfy = ComfyUIClient(safe_url, headers=headers)
-        try:
-            return await comfy.probe()
-        except httpx.HTTPStatusError as exc:
-            raise RuntimeError(
-                f"Server at {safe_url} is neither a VestiAI CatVTON worker nor a ComfyUI instance (HTTP {exc.response.status_code})."
-            ) from exc
-        except httpx.RequestError as exc:
-            raise RuntimeError(f"Unable to probe ComfyUI at {safe_url}: {exc}") from exc
 
     raise RuntimeError(
         format_remote_gpu_error(
@@ -185,211 +136,17 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
 
 
 class RemoteGPUProvider(VirtualTryOnProvider):
-    """Unified provider executing chflame163/ComfyUI_CatVTON_Wrapper via Direct Worker or ComfyUI Bridge."""
+    """Executes virtual try-on remotely via franciszzj/Leffa Kaggle/Colab GPU worker."""
 
     def __init__(
         self,
         base_url: str,
         token: str = "",
-        model_label: str = "comfyui-catvton-wrapper",
-        mode: str = "direct",
-        timeout_seconds: float = float(settings.COMFYUI_TIMEOUT_SECONDS),
+        model_label: str = "franciszzj-leffa",
     ):
         self.base_url = validate_remote_gpu_url(base_url)
         self.token = clean_worker_token(token)
         self.model_label = model_label
-        self.mode = mode if mode in ("direct", "comfyui") else "direct"
-        self.timeout_seconds = timeout_seconds
-
-    async def _run_comfyui_bridge(
-        self,
-        person_jpeg: bytes,
-        garment_jpeg: bytes,
-        mask_image: Optional[bytes],
-        resolution: str,
-        category: str,
-        mask_grow: int,
-        steps: int,
-        cfg: float,
-        mixed_precision: str,
-        seed: int,
-    ) -> TryOnResult:
-        workflow_path = resolve_comfy_path(settings.COMFYUI_WORKFLOW_PATH)
-        node_map_path = resolve_comfy_path(settings.COMFYUI_NODE_MAP_PATH)
-        template = load_workflow_json(workflow_path)
-        mapping = load_workflow_json(node_map_path)
-
-        headers = {"X-Worker-Token": self.token} if self.token else {}
-        comfy = ComfyUIClient(self.base_url, headers=headers, timeout=int(self.timeout_seconds))
-        person_size = inspect_image_size(person_jpeg)
-        actual_seed = seed if seed >= 0 else int(time.time()) % (2**31)
-
-        start_time = time.monotonic()
-        async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as client:
-            person_ref = await comfy.upload_bytes(client, person_jpeg, "person.jpg")
-            garment_ref = await comfy.upload_bytes(client, garment_jpeg, "garment.jpg")
-
-            mask_ref: Optional[str] = None
-            if (mapping.get("nodes") or {}).get("mask_image"):
-                mask_png = encode_rgba_mask_png(mask_image, person_size, category)
-                mask_ref = await comfy.upload_bytes(client, mask_png, "mask.png")
-
-            workflow = build_comfyui_workflow(
-                template,
-                mapping,
-                {"person_image": person_ref, "garment_image": garment_ref, "mask_image": mask_ref},
-                {
-                    "category": category,
-                    "mask_grow": mask_grow,
-                    "precision": mixed_precision,
-                    "seed": actual_seed,
-                    "steps": steps,
-                    "cfg": cfg,
-                },
-            )
-            prompt_id = await comfy.queue_prompt(client, workflow)
-            image_info = await comfy.wait_for_output(client, prompt_id)
-            raw_out = await comfy.download_image(client, image_info)
-
-        elapsed_ms = int((time.monotonic() - start_time) * 1000)
-        image_data = validate_and_format_output(
-            raw_out,
-            provider_label="ComfyUI CatVTON_Wrapper",
-            resolution=resolution,
-        )
-        return TryOnResult(
-            image_data=image_data,
-            provider_name=self.get_provider_name(),
-            model_name="comfyui:catvton-wrapper",
-            resolution=resolution,
-            generation_time_ms=elapsed_ms,
-            cost_usd=0.0,
-            provider_request_id=prompt_id,
-        )
-
-    async def _run_direct_worker(
-        self,
-        person_jpeg: bytes,
-        garment_jpeg: bytes,
-        mask_image: Optional[bytes],
-        resolution: str,
-        category: str,
-        mask_grow: int,
-        steps: int,
-        cfg: float,
-        mixed_precision: str,
-        seed: int,
-    ) -> TryOnResult:
-        headers = {"X-Worker-Token": self.token} if self.token else {}
-        files: dict[str, tuple[str, bytes, str]] = {
-            "person_image": ("person.jpg", person_jpeg, "image/jpeg"),
-            "garment_image": ("garment.jpg", garment_jpeg, "image/jpeg"),
-        }
-        if mask_image:
-            files["mask_image"] = ("mask.png", mask_image, "image/png")
-
-        form_data = {
-            "category": category,
-            "resolution": resolution,
-            "mask_grow": str(mask_grow),
-            "mixed_precision": mixed_precision,
-            "steps": str(steps),
-            "cfg": str(cfg),
-            "seed": str(seed),
-        }
-
-        start_time = time.monotonic()
-        async with httpx.AsyncClient(timeout=self.timeout_seconds, follow_redirects=False) as client:
-            response = await client.post(
-                f"{self.base_url}/tryon/async",
-                headers=headers,
-                files=files,
-                data=form_data,
-            )
-            if response.status_code == 404:
-                response = await client.post(
-                    f"{self.base_url}/tryon",
-                    headers=headers,
-                    files=files,
-                    data=form_data,
-                )
-            elif response.status_code in (200, 202):
-                content_type = (response.headers.get("content-type") or "").lower()
-                if "application/json" in content_type or not content_type.startswith("image/"):
-                    job_payload = response.json()
-                    job_id = job_payload.get("job_id")
-                    if not job_id:
-                        raise RuntimeError("CatVTON worker /tryon/async did not return a job_id")
-                    consecutive_poll_errors = 0
-                    while True:
-                        if time.monotonic() - start_time > self.timeout_seconds:
-                            raise RuntimeError(
-                                f"CatVTON worker timed out after {int(self.timeout_seconds)}s waiting for job {job_id}"
-                            )
-                        await asyncio.sleep(2.0)
-                        try:
-                            poll_res = await client.get(
-                                f"{self.base_url}/tryon/status/{job_id}",
-                                headers=headers,
-                            )
-                            consecutive_poll_errors = 0
-                        except httpx.RequestError as exc:
-                            consecutive_poll_errors += 1
-                            logger.warning(
-                                "Transient poll error (%d/6) for job %s: %s: %s",
-                                consecutive_poll_errors,
-                                job_id,
-                                type(exc).__name__,
-                                exc,
-                            )
-                            if consecutive_poll_errors >= 6:
-                                raise RuntimeError(
-                                    f"Lost connection to CatVTON worker during polling ({type(exc).__name__}: {exc or 'network drop'})."
-                                ) from exc
-                            continue
-
-                        if poll_res.status_code != 200:
-                            if poll_res.status_code in (502, 503, 504) and consecutive_poll_errors < 5:
-                                consecutive_poll_errors += 1
-                                continue
-                            response = poll_res
-                            break
-
-                        poll_ct = (poll_res.headers.get("content-type") or "").lower()
-                        if poll_ct.startswith("image/"):
-                            response = poll_res
-                            break
-                        poll_data = poll_res.json()
-                        if poll_data.get("status") not in ("queued", "processing"):
-                            response = poll_res
-                            break
-
-        elapsed_ms = int((time.monotonic() - start_time) * 1000)
-        if response.status_code != 200:
-            raise RuntimeError(
-                format_remote_gpu_error(
-                    response.status_code,
-                    response.text,
-                    response.headers.get("content-type", ""),
-                )
-            )
-
-        image_data = validate_and_format_output(
-            response.content,
-            provider_label="CatVTON Wrapper Worker",
-            resolution=resolution,
-        )
-        remote_model = response.headers.get("X-Model-Name") or self.model_label
-        prefix = "colab" if "trycloudflare" in self.base_url else "gpu"
-        return TryOnResult(
-            image_data=image_data,
-            provider_name=self.get_provider_name(),
-            model_name=f"{prefix}:{remote_model}",
-            resolution=resolution,
-            generation_time_ms=elapsed_ms,
-            cost_usd=0.0,
-            provider_request_id=self.base_url,
-        )
 
     async def generate_tryon(
         self,
@@ -400,50 +157,112 @@ class RemoteGPUProvider(VirtualTryOnProvider):
         category: str = "jacket",
         garment_description: Optional[str] = None,
         mask_image: Optional[bytes] = None,
-        mask_grow: int = 25,
-        steps: int = 40,
-        cfg: float = 2.5,
-        mixed_precision: str = "fp16",
+        leffa_model_type: str = "auto",
+        ref_acceleration: bool = False,
+        repaint: bool = False,
+        preprocess_garment: bool = False,
+        steps: int = 35,
+        scale: float = 2.5,
         seed: int = 42,
     ) -> TryOnResult:
-        if resolution not in ("480p", "720p"):
-            raise ValueError(f"Unsupported resolution: {resolution}. Use 480p or 720p.")
+        start_time = time.monotonic()
+        headers: dict[str, str] = {"X-Worker-Token": self.token} if self.token else {}
+        files: dict[str, tuple[str, bytes, str]] = {
+            "person_image": ("person.jpg", person_image, "image/jpeg"),
+            "garment_image": ("garment.jpg", garment_image, "image/jpeg"),
+        }
+        if mask_image:
+            files["mask_image"] = ("mask.png", mask_image, "image/png")
 
-        max_dim = settings.COMFYUI_MAX_LONG_EDGE if resolution == "720p" else min(768, settings.COMFYUI_MAX_LONG_EDGE)
-        person_jpeg = normalize_to_jpeg(person_image, max_dim=max_dim)
-        garment_jpeg = normalize_to_jpeg(garment_image, max_dim=max_dim)
+        form_data = {
+            "category": category,
+            "resolution": resolution,
+            "leffa_model_type": leffa_model_type,
+            "ref_acceleration": "true" if ref_acceleration else "false",
+            "repaint": "true" if repaint else "false",
+            "preprocess_garment": "true" if preprocess_garment else "false",
+            "steps": str(steps),
+            "scale": str(scale),
+            "seed": str(seed),
+        }
 
-        if self.mode == "comfyui":
-            return await self._run_comfyui_bridge(
-                person_jpeg,
-                garment_jpeg,
-                mask_image,
-                resolution,
-                category,
-                mask_grow,
-                steps,
-                cfg,
-                mixed_precision,
-                seed,
+        async with httpx.AsyncClient(timeout=180.0, follow_redirects=False) as client:
+            start_res = await client.post(
+                f"{self.base_url}/tryon/async",
+                headers=headers,
+                files=files,
+                data=form_data,
             )
-        return await self._run_direct_worker(
-            person_jpeg,
-            garment_jpeg,
-            mask_image,
-            resolution,
-            category,
-            mask_grow,
-            steps,
-            cfg,
-            mixed_precision,
-            seed,
+
+            if start_res.status_code == 404:
+                sync_res = await client.post(
+                    f"{self.base_url}/tryon",
+                    headers=headers,
+                    files=files,
+                    data=form_data,
+                )
+                if sync_res.status_code >= 400:
+                    raise RuntimeError(
+                        format_remote_gpu_error(
+                            sync_res.status_code,
+                            getattr(sync_res, "text", ""),
+                            sync_res.headers.get("content-type", ""),
+                        )
+                    )
+                final_res = sync_res
+            elif start_res.status_code >= 400:
+                raise RuntimeError(
+                    format_remote_gpu_error(
+                        start_res.status_code,
+                        getattr(start_res, "text", ""),
+                        start_res.headers.get("content-type", ""),
+                    )
+                )
+            else:
+                job_id = start_res.json()["job_id"]
+                deadline = time.monotonic() + 720.0
+                final_res = None
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(2.0)
+                    poll_res = await client.get(
+                        f"{self.base_url}/tryon/status/{job_id}",
+                        headers=headers,
+                    )
+                    if poll_res.status_code >= 400:
+                        raise RuntimeError(
+                            format_remote_gpu_error(
+                                poll_res.status_code,
+                                getattr(poll_res, "text", ""),
+                                poll_res.headers.get("content-type", ""),
+                            )
+                        )
+                    ct = poll_res.headers.get("content-type", "").lower()
+                    if "image/" in ct:
+                        final_res = poll_res
+                        break
+                    payload = poll_res.json()
+                    if payload.get("status") == "failed":
+                        raise RuntimeError(payload.get("detail") or "Leffa generation failed")
+                if final_res is None:
+                    raise RuntimeError("Leffa worker polling timed out after 720s.")
+
+        elapsed_ms = int((time.monotonic() - start_time) * 1000)
+        jpeg_bytes = normalize_to_jpeg(final_res.content)
+        model_header = final_res.headers.get("X-Model-Name") or self.model_label
+        return TryOnResult(
+            image_data=jpeg_bytes,
+            provider_name=self.get_provider_name(),
+            model_name=model_header,
+            resolution=resolution,
+            generation_time_ms=elapsed_ms,
+            cost_usd=0.0,
         )
 
     def get_provider_name(self) -> str:
-        return "catvton_remote"
+        return "leffa_remote"
 
     def get_cost_per_generation(self, resolution: str) -> float:
         return 0.0
 
 
-CatVTONRemoteProvider = RemoteGPUProvider
+LeffaRemoteProvider = RemoteGPUProvider

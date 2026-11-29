@@ -172,10 +172,12 @@ async def create_tryon_job(
             payload.garment_note,
             {
                 "mask_image_id": mask_id_str,
-                "mask_grow": payload.mask_grow,
+                "leffa_model_type": payload.leffa_model_type,
+                "ref_acceleration": payload.ref_acceleration,
+                "repaint": payload.repaint,
+                "preprocess_garment": payload.preprocess_garment,
                 "steps": payload.steps,
-                "cfg": payload.cfg,
-                "mixed_precision": payload.mixed_precision,
+                "scale": payload.scale,
                 "seed": payload.seed,
             },
         )
@@ -185,10 +187,12 @@ async def create_tryon_job(
             str(job.id),
             payload.garment_note,
             mask_id_str,
-            payload.mask_grow,
+            payload.leffa_model_type,
+            payload.ref_acceleration,
+            payload.repaint,
+            payload.preprocess_garment,
             payload.steps,
-            payload.cfg,
-            payload.mixed_precision,
+            payload.scale,
             payload.seed,
         )
 

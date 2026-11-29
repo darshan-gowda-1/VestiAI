@@ -64,7 +64,6 @@ export interface SystemStatus {
   remote_gpu_host?: string | null;
   remote_gpu_name?: string | null;
   remote_gpu_vram_gb?: number | null;
-  remote_gpu_mode?: "direct" | "comfyui" | null;
 }
 
 export interface UploadedImageItem {
@@ -272,10 +271,12 @@ class ApiClient {
       category: string;
       resolution?: "480p" | "720p";
       garment_note?: string;
-      mask_grow?: number;
+      leffa_model_type?: "auto" | "viton_hd" | "dress_code";
+      ref_acceleration?: boolean;
+      repaint?: boolean;
+      preprocess_garment?: boolean;
       steps?: number;
-      cfg?: number;
-      mixed_precision?: "fp16" | "bf16" | "fp32";
+      scale?: number;
       seed?: number;
     }) =>
       this.request<TryOnJobItem>("/tryons", {

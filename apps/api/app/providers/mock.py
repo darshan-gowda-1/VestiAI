@@ -25,10 +25,12 @@ class MockProvider(VirtualTryOnProvider):
         category: str = "jacket",
         garment_description: Optional[str] = None,
         mask_image: Optional[bytes] = None,
-        mask_grow: int = 25,
-        steps: int = 40,
-        cfg: float = 2.5,
-        mixed_precision: str = "fp16",
+        leffa_model_type: str = "auto",
+        ref_acceleration: bool = False,
+        repaint: bool = False,
+        preprocess_garment: bool = False,
+        steps: int = 35,
+        scale: float = 2.5,
         seed: int = 42,
     ) -> TryOnResult:
         logger.warning("MockProvider is generating a placeholder — NOT for production use")
@@ -45,7 +47,7 @@ class MockProvider(VirtualTryOnProvider):
         return TryOnResult(
             image_data=buffer.getvalue(),
             provider_name=self.get_provider_name(),
-            model_name="mock-catvton",
+            model_name="mock-leffa",
             resolution=resolution,
             generation_time_ms=elapsed_ms,
             cost_usd=0.0,

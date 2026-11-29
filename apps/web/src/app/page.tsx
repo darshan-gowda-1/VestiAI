@@ -44,8 +44,8 @@ const processSteps = [
   },
   {
     index: "03",
-    title: "CatVTON Synthesis",
-    copy: "Powered exclusively by ComfyUI_CatVTON_Wrapper (SD 1.5 Inpainting + SkipAttnProcessor + aspect-safe padding) with automatic garment masking.",
+    title: "Leffa Synthesis",
+    copy: "Powered exclusively by franciszzj/Leffa (VITON-HD + DressCode flow-field attention + DensePose) with automatic agnostic masking.",
   },
   {
     index: "04",
@@ -78,7 +78,7 @@ export default function HomePage() {
 
               <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                 VestiAI pairs luxury editorial curation with{" "}
-                <strong>ComfyUI_CatVTON_Wrapper</strong> still-image synthesis on external CUDA GPUs. Preview how cut, colour, and proportion sit on your own portrait—quietly, privately, without guesswork.
+                <strong>franciszzj/Leffa</strong> still-image synthesis on external CUDA GPUs. Preview how cut, colour, and proportion sit on your own portrait—quietly, privately, without guesswork.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">

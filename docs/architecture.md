@@ -1,10 +1,14 @@
-# VestiAI System Architecture
+# VestiAI Architecture
 
-## Overview
-VestiAI executes virtual try-on exclusively through **`chflame163/ComfyUI_CatVTON_Wrapper`** (`zhengchong/CatVTON` `mix-48k-1024` + `stable-diffusion-v1-5/stable-diffusion-inpainting` + `stabilityai/sd-vae-ft-mse`).
+VestiAI is a monorepo composed of a Next.js 16 frontend (`apps/web`), a FastAPI + SQLAlchemy 2.0 backend (`apps/api`), and an external GPU worker (`infra/leffa`) running `franciszzj/Leffa`.
 
-## AI Execution Modes (`RemoteGPUProvider` / `CatVTONRemoteProvider`)
-1. **Direct PyTorch Worker (`infra/catvton/`)** — Kaggle / Colab GPU single-cell launcher running `CatVTONWrapperPipeline` (`SkipAttnProcessor`, `resize_and_padding_image`, `restore_padding_image`, `expand_mask`, `blur=9`, `fashn-human-parser` automatic CPU masking or custom uploaded `mask_image`) over `/tryon/async` + `/tryon/status/{job_id}`.
-2. **ComfyUI HTTP Bridge (`infra/comfyui/` & `comfyui_bridge.py`)** — Connects to any ComfyUI instance with `CatVTONWrapper` installed via `/system_stats`, `/object_info/CatVTONWrapper`, `/upload/image`, `/prompt`, `/history/{prompt_id}`, and `/view`.
+## End-to-End Flow
 
-Only `MockProvider` exists alongside `CatVTONRemoteProvider` strictly for isolated automated pytest suites when `ALLOW_MOCK_PROVIDER=true`.
+1. **Client Upload**: User uploads a person portrait (`POST /api/v1/uploads/person`), a garment reference (`POST /api/v1/uploads/garment`, or selects a catalogue product), and optionally a binary mask PNG (`POST /api/v1/uploads/mask`).
+2. **Job Dispatch**: `POST /api/v1/tryons` creates a `TryOnJob` (`provider="leffa_remote"`, `model_name="franciszzj-leffa"`) and queues `process_tryon_async`.
+3. **Remote GPU Execution (`RemoteGPUProvider`)**:
+   - Probes `GET /health` expecting `service: "vestiai-leffa-worker"`.
+   - Submits multipart images + Leffa parameters (`leffa_model_type`, `ref_acceleration`, `repaint`, `preprocess_garment`, `steps`, `scale`, `seed`) to `POST /tryon/async` and polls `GET /tryon/status/{job_id}`.
+4. **Leffa Worker (`infra/leffa/`)**:
+   - Auto-selects `viton_hd` (`virtual_tryon.pth`) for upper-body garments or `dress_code` (`virtual_tryon_dc.pth`) for dresses/lower-body garments.
+   - Generates DensePose + HumanParsing + OpenPose agnostic masks (or aligns the uploaded custom mask) and restores the original portrait aspect ratio before JPEG encoding (`4:4:4`, quality 95).

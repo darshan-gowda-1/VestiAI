@@ -2,7 +2,7 @@
 VestiAI - Prompt & Garment Description Service
 
 Manages versioned try-on metadata & clean garment descriptors alongside
-chflame163/ComfyUI_CatVTON_Wrapper category masking presets.
+franciszzj/Leffa VITON-HD / DressCode agnostic masking presets.
 """
 
 # Current prompt template version
@@ -94,7 +94,7 @@ def build_garment_description(
 ) -> str:
     """
     Build a concise garment-only descriptor for try-on logging and optional conditioning.
-    ComfyUI_CatVTON_Wrapper transfers visual garment texture directly via reference image.
+    franciszzj/Leffa transfers visual garment texture directly via reference image.
     """
     parts: list[str] = []
     if product_name:

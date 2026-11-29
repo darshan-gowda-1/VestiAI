@@ -23,12 +23,12 @@ export default function HowItWorksPage() {
         <div className="mt-12 space-y-12">
           <section className="border-t border-border pt-8">
             <h2 className="font-serif text-2xl font-normal">
-              ComfyUI_CatVTON_Wrapper Neural Synthesis
+              franciszzj/Leffa Neural Synthesis
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
               VestiAI runs exclusively on{" "}
-              <strong>chflame163/ComfyUI_CatVTON_Wrapper</strong> (<strong>zhengchong/CatVTON</strong> mix-48k-1024 attention weights on Stable Diffusion Inpainting +{" "}
-              <code>sd-vae-ft-mse</code>), executing on connected Kaggle / Colab T4 GPUs or a bridged ComfyUI server with aspect-ratio-safe padding and automatic category garment masking.
+              <strong>franciszzj/Leffa</strong> (VITON-HD &amp; DressCode flow-field attention weights on Stable Diffusion Inpainting with{" "}
+              <code>DensePose</code> + agnostic masking), executing on connected Kaggle / Colab T4 GPUs with aspect-ratio-safe centering.
             </p>
           </section>
 

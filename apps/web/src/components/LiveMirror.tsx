@@ -138,7 +138,7 @@ export default function LiveMirror() {
 
     setError(null);
     setApplyingState(true);
-    setConnectionState("synthesizing via CatVTON...");
+    setConnectionState("synthesizing via Leffa...");
 
     try {
       const canvas = document.createElement("canvas");
@@ -184,7 +184,7 @@ export default function LiveMirror() {
         setGenerationTimeMs(completed.result.generation_time_ms || null);
         setConnectionState("fitting ready");
       } else {
-        throw new Error(completed.error_message || "CatVTON fitting failed.");
+        throw new Error(completed.error_message || "Leffa fitting failed.");
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to capture and synthesize look.");
@@ -220,7 +220,7 @@ export default function LiveMirror() {
       <div className="flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-4">
           <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-foreground">
-            CatVTON Wrapper Camera Capture
+            Leffa Camera Capture
           </span>
           <span className="hidden h-3.5 w-px bg-border sm:inline-block" />
           <div className="inline-flex border border-border">
@@ -265,13 +265,13 @@ export default function LiveMirror() {
             <p className="text-muted-foreground leading-relaxed">
               {systemStatus.remote_gpu_configured || systemStatus.provider === "mock" ? (
                 <>
-                  Connected to <strong className="text-foreground">ComfyUI_CatVTON_Wrapper</strong>{" "}
+                  Connected to <strong className="text-foreground">franciszzj/Leffa</strong>{" "}
                   ({systemStatus.remote_gpu_name || systemStatus.model}). Capture a clear portrait frame and press{" "}
                   <strong className="text-foreground">Capture &amp; Fit Look</strong>.
                 </>
               ) : (
                 <>
-                  CatVTON GPU worker is not connected yet. Launch Kaggle / Colab or ComfyUI Bridge in{" "}
+                  Leffa GPU worker is not connected yet. Launch Kaggle / Colab in{" "}
                   <Link href="/studio" className="underline text-foreground hover:text-accent">
                     Fitting Studio
                   </Link>{" "}
@@ -299,7 +299,7 @@ export default function LiveMirror() {
                 {fittedResultUrl ? "RESULT" : "MIRROR"}
               </span>
               <h2 className="font-serif text-xl font-medium">
-                {fittedResultUrl ? "CatVTON Fitting Comparison" : "Camera Feed"}
+                {fittedResultUrl ? "Leffa Fitting Comparison" : "Camera Feed"}
               </h2>
             </div>
 
@@ -334,11 +334,11 @@ export default function LiveMirror() {
                 beforeSrc={capturedFrameUrl}
                 afterSrc={fittedResultUrl}
                 beforeLabel="CAPTURED"
-                afterLabel="CATVTON"
+                afterLabel="LEFFA"
               />
               {typeof generationTimeMs === "number" && generationTimeMs > 0 && (
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
-                  Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via ComfyUI_CatVTON_Wrapper
+                  Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via franciszzj/Leffa
                 </p>
               )}
             </div>
@@ -358,7 +358,7 @@ export default function LiveMirror() {
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/80 backdrop-blur-xs">
                   <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-accent" />
                   <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.18em]">
-                    Synthesizing with CatVTON...
+                    Synthesizing with Leffa...
                   </p>
                 </div>
               )}
@@ -370,7 +370,7 @@ export default function LiveMirror() {
                     {connecting ? "Initializing Camera..." : "Studio Fitting Mirror"}
                   </p>
                   <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
-                    Enable your camera, pick a garment from the wardrobe strip, and capture a crisp still frame for ComfyUI_CatVTON_Wrapper try-on.
+                    Enable your camera, pick a garment from the wardrobe strip, and capture a crisp still frame for franciszzj/Leffa try-on.
                   </p>
                 </div>
               )}
@@ -482,7 +482,7 @@ export default function LiveMirror() {
           </div>
 
           <p className="border-t border-border pt-3 text-[11px] leading-relaxed text-muted-foreground">
-            Camera snapshot synthesis powered exclusively by chflame163/ComfyUI_CatVTON_Wrapper. Captures are stripped of EXIF tags before processing.
+            Camera snapshot synthesis powered exclusively by franciszzj/Leffa. Captures are stripped of EXIF tags before processing.
           </p>
         </div>
       </div>
