@@ -1,62 +1,59 @@
 {
   "projectName": "VestiAI",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "stories": [
     {
-      "id": "STORY-011",
-      "title": "Remove all legacy AI models and Decart/Gemini providers",
-      "description": "Delete FreeVTONProvider, GeminiProvider, DecartProvider, realtime token routes, @decartai/sdk, and legacy CatVTON-Flux / FASHN Colab workers.",
+      "id": "STORY-016",
+      "title": "Remove all CatVTON and ComfyUI files and references",
+      "description": "Delete infra/catvton/, infra/comfyui/, comfyui_bridge.py, and all CatVTON/ComfyUI references from config, providers, schemas, UI, tests, and docs.",
       "acceptanceCriteria": [
-        "Legacy provider files free_vton.py, gemini.py, decart.py, and realtime.py removed",
-        "Legacy infra/colab/* notebooks and workers removed",
-        "Frontend /api/realtime-token route and @decartai/sdk dependency removed",
-        "Config and factory cleanly reference only catvton_remote and test mock"
+        "infra/catvton/, infra/comfyui/, and apps/api/app/providers/comfyui_bridge.py deleted",
+        "Zero non-test references to CatVTON or ComfyUI remain in codebase",
+        "Config and factory cleanly reference only leffa_remote and test mock"
       ],
       "passes": true
     },
     {
-      "id": "STORY-012",
-      "title": "Create Kaggle/Colab ComfyUI_CatVTON_Wrapper direct worker",
-      "description": "Implement direct PyTorch Kaggle/Colab worker in infra/catvton/ reproducing chflame163/ComfyUI_CatVTON_Wrapper (CatVTONPipeline, SkipAttnProcessor, resize_and_padding_image, restore_padding_image, expand_mask, blur) with auto category masking + optional uploaded mask.",
+      "id": "STORY-017",
+      "title": "Create Kaggle/Colab franciszzj/Leffa GPU worker and notebook",
+      "description": "Implement Kaggle/Colab worker in infra/leffa/ cloning franciszzj/Leffa, downloading virtual_tryon.pth, virtual_tryon_dc.pth, densepose, humanparsing, openpose, and serving /health, /tryon, /tryon/async, /tryon/status/{job_id} over Cloudflare tunnel.",
       "acceptanceCriteria": [
-        "infra/catvton/kaggle_catvton_wrapper_cell.py runs inside isolated subprocess with GPU check and Cloudflare tunnel",
-        "infra/catvton/catvton_wrapper_server.py and VestiAI_CatVTON_Wrapper_GPU.ipynb kept in sync and AST-valid",
-        "Loads stable-diffusion-v1-5/stable-diffusion-inpainting, stabilityai/sd-vae-ft-mse, and zhengchong/CatVTON mix-48k-1024 without gated HF tokens",
-        "Supports /tryon/async + /tryon/status/{job_id} polling, custom mask_image upload, mask_grow, mixed_precision, steps, cfg, and seed"
+        "infra/leffa/kaggle_leffa_cell.py runs inside an isolated subprocess with GPU check and Cloudflare tunnel",
+        "infra/leffa/leffa_worker_server.py and VestiAI_Leffa_GPU.ipynb kept in sync and AST/Pyrefly-valid",
+        "Lazy-loads viton_hd or dress_code cleanly within T4 15GB VRAM with FP32 VAE fallback and custom mask support"
       ],
       "passes": true
     },
     {
-      "id": "STORY-013",
-      "title": "Integrate ComfyUI HTTP bridge and workflow scaffolds",
-      "description": "Integrate ComfyClient, workflow patcher, and default CatVTONWrapper ComfyUI API workflow & node_map scaffolds from catvton_anywear_integration.zip.",
+      "id": "STORY-018",
+      "title": "Integrate RemoteLeffaProvider, schemas, and backend endpoints",
+      "description": "Update remote_gpu.py, factory.py, system.py, schemas/all.py, tryons.py, and tryon_worker.py for franciszzj/Leffa parameters (leffa_model_type, ref_acceleration, repaint, steps, scale, seed, mask_image_id).",
       "acceptanceCriteria": [
-        "comfyui_bridge.py implements workflow patching, upload_image, queue, history polling, and view download with SSRF checks",
-        "RemoteCatVTONProvider auto-detects direct vestiai-catvton-worker (/health) vs ComfyUI server (/system_stats + /object_info/CatVTONWrapper)",
-        "infra/comfyui/ includes workflow templates, node_map.json, and list_workflow_nodes.py utility"
+        "RemoteGPUProvider probes /health for service == vestiai-leffa-worker and submits Leffa multipart params to /tryon/async",
+        "TryOnCreateRequest and TryOnJob/TryOnWorker pass leffa_model_type, ref_acceleration, repaint, steps, scale, seed, mask_image_id",
+        "system/status returns provider=leffa_remote and model=franciszzj-leffa"
       ],
       "passes": true
     },
     {
-      "id": "STORY-014",
-      "title": "Add mask upload, CatVTON tuning options, and update Studio UI",
-      "description": "Add /api/v1/uploads/mask, pass CatVTON parameters through TryOnCreateRequest and worker, and update Studio, LiveMirror, and editorial pages.",
+      "id": "STORY-019",
+      "title": "Update Studio UI, LiveMirror, shared-types, and docs for Leffa",
+      "description": "Update TryOnStudio.tsx, LiveMirror.tsx, editorial pages, shared-types, api.ts, README.md, and docs/ exclusively for franciszzj/Leffa.",
       "acceptanceCriteria": [
-        "POST /api/v1/uploads/mask validates and stores optional mask images",
-        "TryOnCreateRequest accepts mask_image_id, mask_grow, steps, cfg, mixed_precision, and seed",
-        "TryOnStudio provides clean Kaggle/Colab/ComfyUI connect panel plus collapsible optional Mask & Wrapper tuning controls",
-        "LiveMirror and marketing/docs pages reference only ComfyUI_CatVTON_Wrapper with zero Decart/Gemini/Flux/IDM-VTON branding"
+        "TryOnStudio provides Kaggle/Colab Leffa GPU connect drawer plus collapsible Leffa Tuning & Optional Mask controls",
+        "LiveMirror and marketing/docs pages reference only franciszzj/Leffa",
+        "packages/shared-types/index.ts and apps/web/src/lib/api.ts match backend Leffa schema"
       ],
       "passes": true
     },
     {
-      "id": "STORY-015",
-      "title": "Verify all tests, builds, and CodeRabbit quality gates",
-      "description": "Update automated tests for unified CatVTON provider, ComfyUI workflow patching, mask uploads, and API E2E lifecycle; pass pytest, ESLint, TypeScript, and Next.js build.",
+      "id": "STORY-020",
+      "title": "Verify all tests, Pyrefly, Next.js build, and live servers",
+      "description": "Rewrite unit and E2E tests for Leffa provider and API lifecycle; pass pytest, pyrefly check, tsc, eslint, next build, and verify local servers.",
       "acceptanceCriteria": [
         "All backend pytest tests pass with 0 failures",
-        "Next.js TypeScript check, ESLint, and production build pass with 0 errors",
-        "progress.txt updated with Ralph completion entries"
+        "pyrefly check reports 0 errors across the workspace",
+        "Next.js TypeScript check, ESLint, and production build pass with 0 errors"
       ],
       "passes": true
     }

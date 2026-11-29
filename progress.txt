@@ -176,3 +176,13 @@
 - Gotchas & Learnings:
   - `runwayml/stable-diffusion-inpainting` 307-redirects on Hugging Face whereas `stable-diffusion-v1-5/stable-diffusion-inpainting`, `stabilityai/sd-vae-ft-mse`, and `zhengchong/CatVTON` are HTTP 200 public (`gated=False`).
   - Next.js 16 caches route type validators inside `apps/web/.next/`; removing `/api/realtime-token` requires deleting `.next` prior to rebuild.
+
+## [2026-11-29 19:50] - Story: STORY-016..STORY-020 - Complete Consolidation on franciszzj/Leffa
+- Completed:
+  - **Removed CatVTON & ComfyUI (`STORY-016`)**: Deleted `infra/catvton/`, `infra/comfyui/`, and `apps/api/app/providers/comfyui_bridge.py`; cleaned all CatVTON and ComfyUI references across config, models, providers, schemas, UI, tests, and docs.
+  - **Kaggle/Colab `franciszzj/Leffa` GPU Worker (`STORY-017`)**: Built `infra/leffa/leffa_worker_server.py`, single-cell launcher `infra/leffa/kaggle_leffa_cell.py` (isolated subprocess + Cloudflare tunnel), `infra/leffa/VestiAI_Leffa_GPU.ipynb`, and `infra/leffa/README.md` with lazy single-model VRAM loading (`viton_hd` / `dress_code`), DensePose + HumanParsing + OpenPose agnostic masking, custom mask upload, and aspect-ratio crop restore.
+  - **Backend & Frontend Integration (`STORY-018`, `STORY-019`)**: Updated `remote_gpu.py` (`vestiai-leffa-worker` probe & `/tryon/async` polling), `factory.py`, `system.py`, `tryon_worker.py`, `schemas/all.py`, `TryOnStudio.tsx`, `LiveMirror.tsx`, `packages/shared-types/index.ts`, `apps/web/src/lib/api.ts`, editorial pages, `README.md`, and `docs/*.md`.
+- Verification (`STORY-020`):
+  - `pyrefly check`: `0` errors.
+  - `pytest apps/api/tests -q`: `18` passed in 10.06s.
+  - `next typegen`, `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`13/13` static pages) passed.
