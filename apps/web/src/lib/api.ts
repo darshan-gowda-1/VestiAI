@@ -53,6 +53,8 @@ export interface ProductItem {
   status: string;
   images: { id: string; storage_key: string; is_primary: boolean; url?: string }[];
   reviews?: ProductReviewItem[];
+  size_chart?: Record<string, string | number>[];
+  fit_summary?: Record<string, number>;
 }
 
 export interface TryOnResultDetail {
@@ -63,6 +65,8 @@ export interface TryOnResultDetail {
   mask_url?: string;
   video_url?: string;
   video_provider?: string;
+  video_status?: string;
+  video_error?: string;
   video_generation_time_ms?: number;
   background_ssim?: number;
   background_psnr?: number;
@@ -133,6 +137,7 @@ export interface OrderRecord {
   status: string;
   subtotal_usd: number;
   discount_usd: number;
+  tax_usd: number;
   shipping_usd: number;
   total_usd: number;
   promo_code?: string;
@@ -148,6 +153,7 @@ export interface OrderRecord {
 
 export interface AnimateResponse {
   mode: "gpu_video" | "browser_3d_motion";
+  video_status?: string;
   video_url?: string;
   video_provider?: string;
   generation_time_ms?: number;
@@ -161,14 +167,18 @@ export interface ResearchAnalyticsOverview {
   total_jobs: number;
   completed_jobs: number;
   failed_jobs: number;
+  success_rate_pct?: number;
   video_clips_generated: number;
   tryon_to_cart_rate: number;
   total_orders: number;
   total_revenue_usd: number;
   avg_ssim: number;
   avg_psnr: number;
+  avg_queue_ms?: number;
   avg_generation_ms: number;
   variant_distribution: Record<string, number>;
+  resolution_distribution?: Record<string, number>;
+  provider_breakdown?: Record<string, number>;
   category_distribution: Record<string, number>;
   avg_stage_latency_ms: Record<string, number>;
   recent_runs: {
@@ -178,8 +188,10 @@ export interface ResearchAnalyticsOverview {
     psnr?: number;
     generation_time_ms?: number;
     has_video: boolean;
+    video_status?: string;
     created_at: string;
   }[];
+  evaluation_scope_note?: string;
 }
 
 export interface SystemStatus {
@@ -194,6 +206,7 @@ export interface SystemStatus {
   remote_gpu_host?: string | null;
   remote_gpu_name?: string | null;
   remote_gpu_vram_gb?: number | null;
+  remote_gpu_video_enabled?: boolean;
 }
 
 export interface UploadedImageItem {
@@ -288,6 +301,10 @@ class ApiClient {
 
   system = {
     status: () => this.request<SystemStatus>("/system/status"),
+    pingRemoteGpu: () =>
+      this.request<{ reachable: boolean; gpu_name?: string; vram_gb?: number; video_i2v_enabled?: boolean; detail?: string }>(
+        "/system/remote-gpu/health"
+      ),
     connectRemoteGpu: (url: string, token = "") =>
       this.request<SystemStatus>("/system/remote-gpu", {
         method: "POST",
@@ -307,11 +324,19 @@ class ApiClient {
       }),
 
     login: async (data: { email: string; password: string }) => {
+      const prevGuestToken = this.getToken();
       const res = await this.request<{ access_token: string }>("/auth/login", {
         method: "POST",
         body: JSON.stringify(data),
       });
       this.setToken(res.access_token);
+      if (prevGuestToken && prevGuestToken !== res.access_token) {
+        try {
+          await this.commerce.mergeGuest(prevGuestToken);
+        } catch {
+          // non-blocking
+        }
+      }
       return res;
     },
 
@@ -421,6 +446,16 @@ class ApiClient {
         body: JSON.stringify(data),
       }),
     list: () => this.request<OrderRecord[]>("/orders"),
+    cancel: (orderId: string) =>
+      this.request<OrderRecord>(`/orders/${orderId}/cancel`, { method: "POST" }),
+  };
+
+  commerce = {
+    mergeGuest: (guestToken: string) =>
+      this.request<{ merged_cart_items: number; merged_wishlist_items: number }>("/commerce/merge-guest", {
+        method: "POST",
+        body: JSON.stringify({ guest_token: guestToken }),
+      }),
   };
 
   analytics = {
@@ -499,6 +534,9 @@ class ApiClient {
 
     delete: (id: string) =>
       this.request(`/tryons/${id}`, { method: "DELETE" }),
+
+    cancel: (id: string) =>
+      this.request<TryOnJobItem>(`/tryons/${id}/cancel`, { method: "POST" }),
 
     poll: async (
       jobId: string,

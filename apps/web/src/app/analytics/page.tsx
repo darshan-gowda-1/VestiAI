@@ -95,18 +95,18 @@ export default function ResearchAnalyticsPage() {
                 </p>
               </div>
 
-              <div className="border border-border bg-card p-6 space-y-2">
+              <div className="border border-border bg-card p-6 space-y-2 rounded-xl">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em]">
-                    Try-On → Bag Funnel
+                    Success Rate &amp; Queue
                   </span>
                   <TrendingUp className="h-4 w-4 text-accent" />
                 </div>
                 <p className="font-serif text-4xl text-foreground">
-                  {(data?.tryon_to_cart_rate ?? 0).toFixed(1)}%
+                  {(data?.success_rate_pct ?? 100).toFixed(1)}%
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  {data?.completed_jobs ?? 0} completed fittings · {data?.total_orders ?? 0} orders
+                  Avg queue: {(data?.avg_queue_ms ?? 0).toFixed(0)} ms · {data?.tryon_to_cart_rate ?? 0}% → Bag
                 </p>
               </div>
 
@@ -237,6 +237,17 @@ export default function ResearchAnalyticsPage() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Evaluation Scope & Benchmark Limitations Note */}
+            <div className="rounded-xl border border-accent/40 bg-surface/60 p-5 text-xs leading-relaxed text-muted-foreground">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-foreground mb-1">
+                Benchmark Methodology &amp; Evaluation Scope
+              </p>
+              <p>
+                {data?.evaluation_scope_note ||
+                  "Background SSIM and PSNR quantify unmasked pixel preservation (identity, lighting, background) outside the Leffa garment mask. They do not measure cloth drape realism or semantic fit."}
+              </p>
             </div>
 
             {/* Recent Telemetry Table */}

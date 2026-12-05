@@ -24,6 +24,7 @@ class RuntimeRemoteGPU:
     gpu_name: str = ""
     model_name: str = "franciszzj-leffa"
     vram_gb: float = 0.0
+    video_i2v_enabled: bool = False
 
 
 _runtime_lock = threading.Lock()
@@ -70,6 +71,7 @@ def _load_runtime_gpu_from_disk() -> None:
             _runtime_gpu.gpu_name = str(data.get("gpu_name") or "External CUDA GPU")
             _runtime_gpu.model_name = str(data.get("model_name") or "franciszzj-leffa")
             _runtime_gpu.vram_gb = float(data.get("vram_gb") or 0.0)
+            _runtime_gpu.video_i2v_enabled = bool(data.get("video_i2v_enabled", False))
     except Exception:
         pass
 
@@ -83,6 +85,7 @@ def set_runtime_remote_gpu(
     gpu_name: str = "External CUDA GPU",
     model_name: str = "franciszzj-leffa",
     vram_gb: float = 0.0,
+    video_i2v_enabled: bool = False,
 ) -> RuntimeRemoteGPU:
     """Validate and activate the franciszzj/Leffa GPU worker."""
     safe_url = validate_remote_gpu_url(url)
@@ -92,6 +95,7 @@ def set_runtime_remote_gpu(
         _runtime_gpu.gpu_name = gpu_name
         _runtime_gpu.model_name = model_name
         _runtime_gpu.vram_gb = vram_gb
+        _runtime_gpu.video_i2v_enabled = video_i2v_enabled
         saved = RuntimeRemoteGPU(**_runtime_gpu.__dict__)
         _save_runtime_gpu(saved)
         return saved
@@ -105,6 +109,7 @@ def clear_runtime_remote_gpu() -> None:
         _runtime_gpu.gpu_name = ""
         _runtime_gpu.model_name = "franciszzj-leffa"
         _runtime_gpu.vram_gb = 0.0
+        _runtime_gpu.video_i2v_enabled = False
         _delete_runtime_gpu_file()
 
 
@@ -133,6 +138,7 @@ def get_remote_gpu_status_info() -> dict:
             "remote_gpu_host": None,
             "remote_gpu_name": None,
             "remote_gpu_vram_gb": None,
+            "remote_gpu_video_enabled": False,
         }
     parsed = urlparse(cfg.url)
     return {
@@ -140,6 +146,7 @@ def get_remote_gpu_status_info() -> dict:
         "remote_gpu_host": parsed.netloc,
         "remote_gpu_name": cfg.gpu_name,
         "remote_gpu_vram_gb": cfg.vram_gb or None,
+        "remote_gpu_video_enabled": bool(cfg.video_i2v_enabled),
     }
 
 

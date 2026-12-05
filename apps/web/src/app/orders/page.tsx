@@ -24,6 +24,15 @@ export default function OrdersPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const handleCancelOrder = async (orderId: string) => {
+    try {
+      const updated = await api.orders.cancel(orderId);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Navbar />
@@ -70,9 +79,20 @@ export default function OrdersPage() {
                       {order.status}
                     </span>
                   </div>
-                  <div className="font-mono text-xs text-muted-foreground">
-                    {new Date(order.created_at).toLocaleDateString()} ·{" "}
-                    <strong className="text-foreground">${order.total_usd.toFixed(2)}</strong>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted-foreground">
+                    <span>
+                      {new Date(order.created_at).toLocaleDateString()} · Tax ${order.tax_usd?.toFixed(2) || "0.00"} ·{" "}
+                      <strong className="text-foreground">${order.total_usd.toFixed(2)}</strong>
+                    </span>
+                    {order.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelOrder(order.id)}
+                        className="rounded-lg border border-border px-2.5 py-1 text-[10px] uppercase tracking-wider text-muted-foreground hover:border-destructive hover:text-destructive"
+                      >
+                        Cancel &amp; Restock
+                      </button>
+                    )}
                   </div>
                 </div>
 

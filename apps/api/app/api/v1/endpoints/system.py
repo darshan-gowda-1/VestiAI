@@ -17,6 +17,7 @@ from app.models.user import User
 from app.providers.factory import (
     clear_runtime_remote_gpu,
     get_active_provider_metadata,
+    get_effective_remote_gpu,
     get_remote_gpu_status_info,
     set_runtime_remote_gpu,
 )
@@ -72,8 +73,35 @@ async def connect_remote_gpu(
         gpu_name=str(health_info.get("gpu_name") or "CUDA GPU"),
         model_name=str(health_info.get("model") or "franciszzj-leffa"),
         vram_gb=float(health_info.get("vram_gb") or 0.0),
+        video_i2v_enabled=bool(health_info.get("video_i2v_enabled", False)),
     )
     return _build_system_status_payload()
+
+
+@router.get("/system/remote-gpu/health")
+async def ping_remote_gpu():
+    """Pre-flight live availability check for the connected Kaggle/Colab Leffa worker."""
+    cfg = get_effective_remote_gpu()
+    if not cfg:
+        return {"reachable": False, "detail": "No remote Leffa GPU configured."}
+    try:
+        health_info = await probe_remote_gpu(cfg.url, cfg.token)
+        set_runtime_remote_gpu(
+            url=cfg.url,
+            token=cfg.token,
+            gpu_name=str(health_info.get("gpu_name") or cfg.gpu_name),
+            model_name=str(health_info.get("model") or cfg.model_name),
+            vram_gb=float(health_info.get("vram_gb") or cfg.vram_gb),
+            video_i2v_enabled=bool(health_info.get("video_i2v_enabled", False)),
+        )
+        return {
+            "reachable": True,
+            "gpu_name": health_info.get("gpu_name"),
+            "vram_gb": health_info.get("vram_gb"),
+            "video_i2v_enabled": bool(health_info.get("video_i2v_enabled", False)),
+        }
+    except Exception as exc:
+        return {"reachable": False, "detail": str(exc)}
 
 
 @router.delete("/system/remote-gpu")

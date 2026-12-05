@@ -5,13 +5,14 @@ import Link from "next/link";
 import {
   AlertCircle,
   Check,
+  Cpu,
   Film,
   ShoppingBag,
   Sparkles,
   Upload,
   X,
 } from "lucide-react";
-import { api, TryOnJobItem } from "@/lib/api";
+import { api, SystemStatus, TryOnJobItem } from "@/lib/api";
 import { useStore } from "@/components/StoreProvider";
 import { CompareSlider } from "@/components/CompareSlider";
 import { ImageToVideoPlayer } from "@/components/ImageToVideoPlayer";
@@ -31,6 +32,8 @@ export function TryOnAnywhereModal() {
   const [running, setRunning] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [gpuHealth, setGpuHealth] = useState<SystemStatus | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [completedJob, setCompletedJob] = useState<TryOnJobItem | null>(null);
   const [viewMode, setViewMode] = useState<"slider" | "video">("slider");
 
@@ -38,9 +41,11 @@ export function TryOnAnywhereModal() {
 
   useEffect(() => {
     if (!tryOnProduct) return;
+    api.system.status().then(setGpuHealth).catch(() => null);
     Promise.resolve().then(() => {
       setSelectedSize(tryOnProduct.sizes?.[1] || tryOnProduct.sizes?.[0] || "M");
       setSelectedColor(tryOnProduct.colors?.[0]?.name || "Atelier Default");
+      setActiveJobId(null);
       setCompletedJob(null);
       setError(null);
       setStatusMsg("");
@@ -95,6 +100,7 @@ export function TryOnAnywhereModal() {
         scale: 2.5,
         seed: 42,
       });
+      setActiveJobId(job.id);
 
       const finished = await api.tryons.poll(job.id, (u) => {
         if (u.status === "processing") setStatusMsg("Running DensePose + Leffa Flow-Field Attention...");
@@ -103,12 +109,26 @@ export function TryOnAnywhereModal() {
         throw new Error(finished.error_message || "Try-on synthesis failed.");
       }
       setCompletedJob(finished);
+      setActiveJobId(null);
       setStatusMsg("");
     } catch (err: unknown) {
+      setActiveJobId(null);
       setError(err instanceof Error ? err.message : "Could not run Try On Anywhere.");
     } finally {
       setRunning(false);
     }
+  };
+
+  const handleCancelActiveJob = async () => {
+    if (!activeJobId) return;
+    try {
+      await api.tryons.cancel(activeJobId);
+    } catch {
+      // ignore
+    }
+    setActiveJobId(null);
+    setRunning(false);
+    setStatusMsg("");
   };
 
   const handleAddFittedToCart = async () => {
@@ -269,23 +289,55 @@ export function TryOnAnywhereModal() {
               )}
             </div>
 
+            {/* Pre-Flight GPU Status */}
+            {gpuHealth && (
+              <div className="flex items-center justify-between rounded-lg border border-border bg-surface/60 px-3 py-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-mono uppercase tracking-wider text-muted-foreground">
+                  <Cpu className="h-3.5 w-3.5 text-accent" />
+                  <span>
+                    {gpuHealth.remote_gpu_configured
+                      ? `GPU Ready (${gpuHealth.remote_gpu_name || "CUDA"})`
+                      : gpuHealth.provider === "mock"
+                      ? "Test Mock Provider"
+                      : "GPU Offline"}
+                  </span>
+                </span>
+                {!gpuHealth.remote_gpu_configured && gpuHealth.provider !== "mock" && (
+                  <Link href="/studio" onClick={closeTryOnAnywhere} className="font-mono text-[10px] underline text-accent">
+                    Connect
+                  </Link>
+                )}
+              </div>
+            )}
+
             {error && (
-              <div className="flex items-start gap-2 border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             <div className="space-y-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleRunQuickTryOn}
-                disabled={running || uploading}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-accent bg-accent py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{running ? "Synthesizing Look..." : "Try On With Leffa"}</span>
-              </button>
+              {running && activeJobId ? (
+                <button
+                  type="button"
+                  onClick={handleCancelActiveJob}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-destructive bg-destructive/10 py-3 font-mono text-xs uppercase tracking-[0.16em] text-destructive"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Cancel Running Job</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRunQuickTryOn}
+                  disabled={running || uploading}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-accent bg-accent py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{running ? "Synthesizing Look..." : "Try On With Leffa"}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -346,13 +398,16 @@ export function TryOnAnywhereModal() {
                 </div>
 
                 {viewMode === "slider" ? (
-                  <div className="mx-auto max-w-sm">
+                  <div className="mx-auto max-w-sm space-y-2">
                     <CompareSlider
                       beforeSrc={completedJob.person_url || savedModel?.previewUrl || productImgUrl}
                       afterSrc={completedJob.result.result_url}
-                      beforeLabel="ORIGINAL"
-                      afterLabel="LEFFA FIT"
+                      beforeLabel="ORIGINAL PORTRAIT"
+                      afterLabel="AI GENERATED (LEFFA)"
                     />
+                    <p className="text-center font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                      AI-generated fitting preview · EXIF stripped · Deletable in Look Archive
+                    </p>
                   </div>
                 ) : (
                   <ImageToVideoPlayer

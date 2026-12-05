@@ -86,6 +86,8 @@ async def _serialize_job(job: TryOnJob, db: AsyncSession) -> TryOnJobResponse:
                 else None
             ),
             video_provider=job.result.video_provider,
+            video_status=getattr(job.result, "video_status", "none") or "none",
+            video_error=getattr(job.result, "video_error", None),
             video_generation_time_ms=job.result.video_generation_time_ms,
             background_ssim=job.result.background_ssim,
             background_psnr=job.result.background_psnr,
@@ -259,6 +261,7 @@ async def animate_tryon_result(
     if job.result.video_storage_key:
         return {
             "mode": "gpu_video",
+            "video_status": "completed",
             "video_url": storage.get_access_url(job.result.video_storage_key),
             "video_provider": job.result.video_provider or "svd-xt-fp16",
             "generation_time_ms": job.result.video_generation_time_ms,
@@ -269,10 +272,13 @@ async def animate_tryon_result(
     try:
         provider = create_active_provider()
     except ValueError:
+        job.result.video_status = "browser_fallback"
+        await db.commit()
         return {
             "mode": "browser_3d_motion",
+            "video_status": "browser_fallback",
             "motion_style": payload.motion_style,
-            "detail": "External GPU not connected; using interactive client-side 3D motion & morph transition.",
+            "detail": "External GPU not connected; using interactive client-side 3D motion preview.",
         }
 
     if isinstance(provider, RemoteGPUProvider):
@@ -289,20 +295,48 @@ async def animate_tryon_result(
             storage.upload_bytes(video_key, video_bytes, content_type="video/mp4")
             job.result.video_storage_key = video_key
             job.result.video_provider = video_model
+            job.result.video_status = "completed"
+            job.result.video_error = None
             job.result.video_generation_time_ms = elapsed_ms
             await db.commit()
             return {
                 "mode": "gpu_video",
+                "video_status": "completed",
                 "video_url": storage.get_access_url(video_key),
                 "video_provider": video_model,
                 "generation_time_ms": elapsed_ms,
             }
 
+    job.result.video_status = "browser_fallback"
+    await db.commit()
     return {
         "mode": "browser_3d_motion",
+        "video_status": "browser_fallback",
         "motion_style": payload.motion_style,
-        "detail": "SVD-XT GPU video checkpoint inactive; running real-time WebGL 3D depth-parallax & morph transition.",
+        "detail": "SVD-XT GPU video checkpoint inactive; running browser canvas motion preview (client-side transition only).",
     }
+
+
+@router.post("/{job_id}/cancel", response_model=TryOnJobResponse)
+async def cancel_tryon_job(
+    job_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cancel an in-flight or queued try-on job cleanly."""
+    stmt = (
+        select(TryOnJob)
+        .options(selectinload(TryOnJob.result))
+        .where(TryOnJob.id == job_id, TryOnJob.user_id == current_user.id)
+    )
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Try-on job not found")
+    if job.status in ("queued", "processing"):
+        job.status = "cancelled"
+        job.error_message = "Cancelled by user."
+        await db.commit()
+    return await _serialize_job(job, db)
 
 
 @router.get("/{job_id}", response_model=TryOnJobResponse)

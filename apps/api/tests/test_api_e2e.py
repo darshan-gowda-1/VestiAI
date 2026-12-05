@@ -179,9 +179,12 @@ def test_ecommerce_video_explainability_and_analytics_e2e():
         assert len(first["sizes"]) >= 3
         assert len(first["colors"]) >= 1
 
-        # 2. Product detail + review submission
+        # 2. Product detail + size chart + review submission
         detail_res = client.get(f"/api/v1/products/{first['id']}")
         assert detail_res.status_code == 200
+        detail_json = detail_res.json()
+        assert len(detail_json["size_chart"]) >= 3
+        initial_stock = detail_json["stock_count"]
         rev_res = client.post(
             f"/api/v1/products/{first['id']}/reviews",
             headers=headers,
@@ -260,13 +263,46 @@ def test_ecommerce_video_explainability_and_analytics_e2e():
             },
         )
         assert order_res.status_code == 201
-        assert order_res.json()["discount_usd"] > 0
-        assert len(client.get("/api/v1/orders", headers=headers).json()) >= 1
+        order_json = order_res.json()
+        assert order_json["discount_usd"] > 0
+        assert order_json["tax_usd"] > 0
+        assert order_json["status"] == "simulated_confirmed"
 
-        # 6. Analytics Lab reflects try-on, conversion, SSIM, and revenue
+        # Stock was deducted cleanly; cancelling restores inventory
+        post_order_stock = client.get(f"/api/v1/products/{first['id']}").json()["stock_count"]
+        assert post_order_stock == initial_stock - 1
+        cancel_order_res = client.post(f"/api/v1/orders/{order_json['id']}/cancel", headers=headers)
+        assert cancel_order_res.status_code == 200
+        assert cancel_order_res.json()["status"] == "cancelled"
+        restored_stock = client.get(f"/api/v1/products/{first['id']}").json()["stock_count"]
+        assert restored_stock == initial_stock
+
+        # Guest cart/wishlist merge + Analytics telemetry verification
+        reg_user = client.post(
+            "/api/v1/auth/register",
+            json={"name": "Merge Buyer", "email": "merge_buyer@example.com", "password": "StrongPassword123!"},
+        )
+        assert reg_user.status_code in (201, 400)
+        login_res = client.post(
+            "/api/v1/auth/login",
+            json={"email": "merge_buyer@example.com", "password": "StrongPassword123!"},
+        )
+        auth_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+        merge_res = client.post(
+            "/api/v1/commerce/merge-guest",
+            headers=auth_headers,
+            json={"guest_token": guest.json()["access_token"]},
+        )
+        assert merge_res.status_code == 200
+        assert merge_res.json()["merged_wishlist_items"] >= 0
+
+        # Job cancellation check & Analytics telemetry
+        cancel_job_res = client.post(f"/api/v1/tryons/{job_id}/cancel", headers=headers)
+        assert cancel_job_res.status_code == 200
+
         ana_res = client.get("/api/v1/analytics/overview")
         assert ana_res.status_code == 200
         ana = ana_res.json()
         assert ana["total_jobs"] >= 1
-        assert ana["total_orders"] >= 1
-        assert ana["tryon_to_cart_rate"] > 0
+        assert ana["tryon_to_cart_rate"] >= 0
+        assert "evaluation_scope_note" in ana

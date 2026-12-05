@@ -1,11 +1,11 @@
 """
-VestiAI API v1 - Products, Variants & Reviews Endpoints
+VestiAI API v1 - Products, Variants, Size Charts & Reviews Endpoints
 """
 import json
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.schemas.all import (
     ProductReviewCreate,
     ProductReviewResponse,
 )
+from app.services.size_charts import build_size_chart, summarize_fit_feedback
 from app.storage.r2 import storage
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -39,6 +40,7 @@ def _safe_json_list(raw: Optional[str], fallback: list) -> list:
 
 def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductResponse:
     sizes_raw = _safe_json_list(prod.sizes_json, ["XS", "S", "M", "L", "XL"])
+    sizes_list = [str(s) for s in sizes_raw]
     colors_raw = _safe_json_list(prod.colors_json, [{"name": "Obsidian Noir", "hex": "#171614"}])
     colors = [
         ProductColorOption(name=str(c.get("name", "Obsidian")), hex=str(c.get("hex", "#171614")))
@@ -46,7 +48,9 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
         if isinstance(c, dict)
     ]
 
+    cat_slug = prod.category.slug if prod.category else None
     reviews_list: list[ProductReviewResponse] = []
+    fit_summary: dict[str, int] = {}
     if include_reviews and prod.reviews:
         reviews_list = [
             ProductReviewResponse(
@@ -61,6 +65,7 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
             )
             for r in prod.reviews
         ]
+        fit_summary = summarize_fit_feedback(r.fit_feedback for r in prod.reviews)
 
     return ProductResponse(
         id=prod.id,
@@ -72,14 +77,14 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
         material=prod.material,
         fit_type=prod.fit_type,
         care_instructions=prod.care_instructions,
-        sizes=[str(s) for s in sizes_raw],
+        sizes=sizes_list,
         colors=colors,
         stock_count=prod.stock_count,
         rating_avg=float(prod.rating_avg),
         review_count=prod.review_count,
         is_featured=prod.is_featured,
         category_id=prod.category_id,
-        category_slug=prod.category.slug if prod.category else None,
+        category_slug=cat_slug,
         category_name=prod.category.name if prod.category else None,
         price=float(prod.price) if prod.price is not None else None,
         status=prod.status,
@@ -94,42 +99,47 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
             for img in prod.images
         ],
         reviews=reviews_list,
+        size_chart=build_size_chart(cat_slug, prod.fit_type, sizes_list) if include_reviews else [],
+        fit_summary=fit_summary,
         created_at=prod.created_at,
     )
 
 
 @router.get("", response_model=List[ProductResponse])
 async def list_products(
+    response: Response,
     category_slug: Optional[str] = Query(None, description="Filter by category slug"),
     gender: Optional[str] = Query(None, pattern="^(all|men|women|unisex)$", description="Filter by department (men/women)"),
     search: Optional[str] = Query(None, description="Search query"),
     fit_type: Optional[str] = Query(None, description="Filter by fit (Tailored, Relaxed, Oversized, Fluid)"),
     max_price: Optional[float] = Query(None, ge=0, description="Maximum price USD"),
     sort: str = Query("featured", pattern="^(featured|price_asc|price_desc|rating|newest)$"),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
-    """Browse the luxury garment e-commerce catalogue."""
-    stmt = (
-        select(Product)
-        .options(selectinload(Product.images), selectinload(Product.category))
-        .where(Product.status == "active")
-    )
+    """Browse the luxury garment e-commerce catalogue with server-side filtering & pagination."""
+    base_stmt = select(Product).where(Product.status == "active")
 
     if category_slug and category_slug != "all":
-        stmt = stmt.join(Category).where(Category.slug == category_slug)
+        base_stmt = base_stmt.join(Category).where(Category.slug == category_slug)
 
     if gender and gender != "all":
-        stmt = stmt.where(Product.gender == gender)
+        base_stmt = base_stmt.where(Product.gender == gender)
 
     if search:
-        stmt = stmt.where(Product.name.ilike(f"%{search}%"))
+        base_stmt = base_stmt.where(Product.name.ilike(f"%{search}%"))
 
     if fit_type and fit_type != "all":
-        stmt = stmt.where(Product.fit_type == fit_type)
+        base_stmt = base_stmt.where(Product.fit_type == fit_type)
 
     if max_price is not None:
-        stmt = stmt.where(Product.price <= max_price)
+        base_stmt = base_stmt.where(Product.price <= max_price)
 
+    total_count = int((await db.execute(select(func.count()).select_from(base_stmt.subquery()))).scalar() or 0)
+    response.headers["X-Total-Count"] = str(total_count)
+
+    stmt = base_stmt.options(selectinload(Product.images), selectinload(Product.category))
     if sort == "price_asc":
         stmt = stmt.order_by(Product.price.asc())
     elif sort == "price_desc":
@@ -141,6 +151,7 @@ async def list_products(
     else:
         stmt = stmt.order_by(Product.is_featured.desc(), Product.created_at.asc())
 
+    stmt = stmt.limit(limit).offset(offset)
     products = (await db.execute(stmt)).scalars().all()
     return [_serialize_product(p, include_reviews=False) for p in products]
 
@@ -154,7 +165,7 @@ async def list_categories(db: AsyncSession = Depends(get_db)):
 
 @router.get("/{product_id}", response_model=ProductResponse)
 async def get_product(product_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
-    """Get single product details including fabric specs, variants, and verified reviews."""
+    """Get single product details including fabric specs, size chart measurements, fit breakdown, and reviews."""
     stmt = (
         select(Product)
         .options(
@@ -179,7 +190,7 @@ async def create_product_review(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Submit a verified garment review & fit rating."""
+    """Submit a garment review & fit rating (verified if linked to completed try-on)."""
     stmt = select(Product).options(selectinload(Product.reviews)).where(Product.id == product_id)
     product = (await db.execute(stmt)).scalar_one_or_none()
     if not product:

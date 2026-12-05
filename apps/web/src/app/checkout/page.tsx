@@ -35,8 +35,10 @@ export default function CheckoutPage() {
       ? 0.1
       : 0;
   const discountUsd = cart.subtotal_usd * discountRate;
-  const shippingUsd = cart.subtotal_usd - discountUsd >= 250 || cart.subtotal_usd === 0 ? 0 : 18;
-  const totalUsd = Math.max(0, cart.subtotal_usd - discountUsd + shippingUsd);
+  const taxableUsd = Math.max(0, cart.subtotal_usd - discountUsd);
+  const taxUsd = taxableUsd * 0.085;
+  const shippingUsd = taxableUsd >= 250 || cart.subtotal_usd === 0 ? 0 : 18;
+  const totalUsd = Math.max(0, taxableUsd + taxUsd + shippingUsd);
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,12 +125,12 @@ export default function CheckoutPage() {
           </div>
         ) : (
           <div className="grid gap-10 lg:grid-cols-12">
-            <form onSubmit={handleCheckout} className="lg:col-span-7 space-y-6 border border-border bg-card p-6 sm:p-8">
-              <div className="border-b border-border pb-4">
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
-                  Simulated Luxury Checkout
-                </p>
-                <h1 className="mt-1 font-serif text-3xl font-normal">Shipping &amp; Atelier Dispatch</h1>
+            <form onSubmit={handleCheckout} className="lg:col-span-7 space-y-6 rounded-xl border border-border bg-card p-6 sm:p-8">
+              <div className="border-b border-border pb-4 space-y-2">
+                <span className="inline-block rounded border border-accent/50 bg-accent/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-foreground">
+                  Simulated Purchase · No Real Payment Processed
+                </span>
+                <h1 className="font-serif text-3xl font-normal">Shipping &amp; Atelier Dispatch</h1>
               </div>
 
               {error && (
@@ -279,6 +281,10 @@ export default function CheckoutPage() {
                     <span>-${discountUsd.toFixed(2)}</span>
                   </div>
                 )}
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Estimated Tax (8.5%)</span>
+                  <span>${taxUsd.toFixed(2)}</span>
+                </div>
                 <div className="flex justify-between text-muted-foreground">
                   <span>White-Glove Courier</span>
                   <span>{shippingUsd === 0 ? "COMPLIMENTARY" : `$${shippingUsd.toFixed(2)}`}</span>

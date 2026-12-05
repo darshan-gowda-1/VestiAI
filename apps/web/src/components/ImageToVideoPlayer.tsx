@@ -261,8 +261,28 @@ export function ImageToVideoPlayer({
 
   return (
     <div className="space-y-3">
+      {/* Honest Mode Disclosure Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] ${
+              gpuVideoUrl
+                ? "bg-accent text-accent-foreground"
+                : "bg-primary text-primary-foreground"
+            }`}
+          >
+            {gpuVideoUrl ? "AI Generated Video (SVD-XT)" : "Browser Motion Preview"}
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {gpuVideoUrl
+              ? "Runway clip synthesized on remote CUDA GPU."
+              : "Client-side 2.5D canvas transition from still portrait (does not synthesize new garment physics)."}
+          </span>
+        </div>
+      </div>
+
       {/* Motion Style Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-card px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
         <div className="flex flex-wrap gap-1">
           {MOTION_STYLES.map((m) => (
             <button
@@ -325,10 +345,10 @@ export function ImageToVideoPlayer({
             type="button"
             onClick={handleGenerateGpuVideo}
             disabled={gpuLoading}
-            className="inline-flex items-center gap-1.5 border border-accent bg-accent/15 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-accent transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-accent bg-accent/15 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{gpuLoading ? "Generating SVD-XT Clip..." : "Synthesize GPU Runway Video"}</span>
+            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            <span>{gpuLoading ? "Generating SVD-XT Clip..." : "Synthesize GPU Runway Video (SVD-XT)"}</span>
           </button>
         )}
 
@@ -336,20 +356,20 @@ export function ImageToVideoPlayer({
           <button
             type="button"
             onClick={() => downloadImageFile(gpuVideoUrl, "vestiai-svd-runway.mp4")}
-            className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Download MP4</span>
+            <span>Download AI Video (.mp4)</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={handleExportWebm}
             disabled={recording}
-            className="inline-flex items-center gap-1.5 border border-border px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground hover:border-accent disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground hover:border-primary disabled:opacity-50"
           >
             {recording ? <Film className="h-3.5 w-3.5 animate-pulse text-accent" /> : <Video className="h-3.5 w-3.5" />}
-            <span>{recording ? "Recording 4.5s Clip..." : "Export Live Transition (.webm)"}</span>
+            <span>{recording ? "Recording 4.5s Preview..." : "Export Browser Motion (.webm)"}</span>
           </button>
         )}
       </div>

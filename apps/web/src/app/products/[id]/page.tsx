@@ -309,11 +309,17 @@ function ProductDetailContent() {
                     <button
                       type="button"
                       onClick={handleAddToBag}
-                      disabled={adding}
+                      disabled={adding || (product.stock_count ?? 1) <= 0}
                       className="col-span-4 flex items-center justify-center gap-2 rounded-lg border border-primary bg-primary py-3.5 font-mono text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground disabled:opacity-50"
                     >
                       <ShoppingBag className="h-4 w-4" />
-                      <span>{adding ? "Adding..." : `Add Size ${selectedSize} to Bag`}</span>
+                      <span>
+                        {(product.stock_count ?? 1) <= 0
+                          ? "Out of Stock"
+                          : adding
+                          ? "Adding..."
+                          : `Add Size ${selectedSize} to Bag`}
+                      </span>
                     </button>
 
                     <button
@@ -329,19 +335,19 @@ function ProductDetailContent() {
                   </div>
                 </div>
 
-                {/* Interactive Size & Fit Predictor */}
-                <div className="border border-border bg-surface/50 p-5 space-y-3">
-                  <div className="flex items-center justify-between">
+                {/* Prototype Size Suggestion + Garment Measurements Chart */}
+                <div className="rounded-xl border border-border bg-surface/50 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Ruler className="h-4 w-4 text-accent" />
                       <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-foreground">
-                        Smart Size &amp; Drape Recommender
+                        Prototype Size Suggestion (Heuristic — Verify Chart)
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSelectedSize(recommendedSize)}
-                      className="border border-accent/50 bg-accent/15 px-2.5 py-1 font-mono text-[10px] text-accent"
+                      className="rounded-lg border border-accent/50 bg-accent/15 px-2.5 py-1 font-mono text-[10px] text-foreground hover:bg-accent hover:text-accent-foreground"
                     >
                       Apply Size {recommendedSize}
                     </button>
@@ -381,7 +387,7 @@ function ProductDetailContent() {
                       <select
                         value={drapePref}
                         onChange={(e) => setDrapePref(e.target.value as "Fitted" | "Balanced" | "Relaxed")}
-                        className="mt-1 w-full border border-border bg-card px-2 py-1 text-[11px]"
+                        className="mt-1 w-full rounded border border-border bg-card px-2 py-1 text-[11px]"
                       >
                         <option value="Fitted">Fitted</option>
                         <option value="Balanced">Balanced</option>
@@ -389,6 +395,41 @@ function ProductDetailContent() {
                       </select>
                     </div>
                   </div>
+
+                  {product.size_chart && product.size_chart.length > 0 && (
+                    <div className="border-t border-border pt-3 overflow-x-auto">
+                      <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                        Garment Measurements ({product.fit_type || "Tailored"} Fit · cm)
+                      </p>
+                      <table className="w-full text-left font-mono text-[10px]">
+                        <thead>
+                          <tr className="border-b border-border text-muted-foreground">
+                            {Object.keys(product.size_chart[0]).map((col) => (
+                              <th key={col} className="py-1 pr-3 uppercase">
+                                {col.replace("_cm", "")}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {product.size_chart.map((row, idx) => (
+                            <tr
+                              key={idx}
+                              className={`border-b border-border/40 ${
+                                String(row.size) === selectedSize ? "bg-accent/15 font-semibold text-foreground" : "text-muted-foreground"
+                              }`}
+                            >
+                              {Object.values(row).map((val, cIdx) => (
+                                <td key={cIdx} className="py-1 pr-3">
+                                  {String(val)}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
 
                 {/* Fabric & Care Specs */}

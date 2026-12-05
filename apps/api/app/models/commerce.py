@@ -49,6 +49,7 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(30), default="confirmed", nullable=False)
     subtotal_usd: Mapped[Decimal | float] = mapped_column(Numeric(10, 2), nullable=False)
     discount_usd: Mapped[Decimal | float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
+    tax_usd: Mapped[Decimal | float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
     shipping_usd: Mapped[Decimal | float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
     total_usd: Mapped[Decimal | float] = mapped_column(Numeric(10, 2), nullable=False)
     promo_code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)

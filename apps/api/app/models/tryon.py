@@ -56,6 +56,8 @@ class TryOnResult(Base):
     mask_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     video_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     video_provider: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    video_status: Mapped[str] = mapped_column(String(24), default="none", nullable=False)
+    video_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     video_generation_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     background_ssim: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     background_psnr: Mapped[Optional[float]] = mapped_column(Float, nullable=True)

@@ -86,11 +86,16 @@ async def _ensure_sqlite_columns(conn) -> None:
             ("mask_storage_key", "VARCHAR(500)"),
             ("video_storage_key", "VARCHAR(500)"),
             ("video_provider", "VARCHAR(60)"),
+            ("video_status", "VARCHAR(24) NOT NULL DEFAULT 'none'"),
+            ("video_error", "TEXT"),
             ("video_generation_time_ms", "INTEGER"),
             ("background_ssim", "FLOAT"),
             ("background_psnr", "FLOAT"),
             ("leffa_model_variant", "VARCHAR(40)"),
             ("inference_breakdown_json", "TEXT"),
+        ],
+        "orders": [
+            ("tax_usd", "NUMERIC(10, 2) NOT NULL DEFAULT 0.0"),
         ],
     }
 

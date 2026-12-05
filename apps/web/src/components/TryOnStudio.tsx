@@ -71,6 +71,8 @@ export default function TryOnStudio() {
 
   const [status, setStatus] = useState<Status>("idle");
   const [statusMessage, setStatusMessage] = useState("");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [gpuPingText, setGpuPingText] = useState<string | null>(null);
   const [completedJob, setCompletedJob] = useState<TryOnJobItem | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [resultModelName, setResultModelName] = useState<string | null>(null);
@@ -253,6 +255,7 @@ export default function TryOnStudio() {
         seed,
         ...(garmentNote.trim() ? { garment_note: garmentNote.trim() } : {}),
       });
+      setActiveJobId(job.id);
 
       setStatus("processing");
       setStatusMessage(
@@ -267,6 +270,7 @@ export default function TryOnStudio() {
 
       if (finalJob.status === "completed" && finalJob.result?.result_url) {
         setCompletedJob(finalJob);
+        setActiveJobId(null);
         setResultUrl(finalJob.result.result_url);
         setResultModelName(finalJob.model_name || null);
         setGenerationTimeMs(finalJob.result.generation_time_ms || null);
@@ -276,8 +280,35 @@ export default function TryOnStudio() {
         throw new Error(finalJob.error_message || "Generation did not complete.");
       }
     } catch (err: unknown) {
+      setActiveJobId(null);
       setStatus("failed");
       setError(err instanceof Error ? err.message : "An unexpected error occurred during generation.");
+    }
+  };
+
+  const handleCancelJob = async () => {
+    if (!activeJobId) return;
+    try {
+      await api.tryons.cancel(activeJobId);
+    } catch {
+      // ignore
+    }
+    setActiveJobId(null);
+    setStatus("idle");
+    setStatusMessage("");
+  };
+
+  const handlePingGpu = async () => {
+    setGpuPingText("Pinging...");
+    try {
+      const res = await api.system.pingRemoteGpu();
+      if (res.reachable) {
+        setGpuPingText(`Live: ${res.gpu_name || "CUDA"} (${res.video_i2v_enabled ? "SVD-XT On" : "Leffa Still"})`);
+      } else {
+        setGpuPingText(`Offline: ${res.detail || "Unreachable"}`);
+      }
+    } catch {
+      setGpuPingText("Ping failed");
     }
   };
 
@@ -429,11 +460,20 @@ export default function TryOnStudio() {
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
+          {systemStatus?.remote_gpu_configured && (
+            <button
+              type="button"
+              onClick={handlePingGpu}
+              className="rounded-lg border border-border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:border-primary hover:text-foreground"
+            >
+              {gpuPingText || "Ping Worker"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setGpuDrawerOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
               systemStatus?.remote_gpu_configured
                 ? "border-emerald-700/50 bg-emerald-500/10 text-foreground"
                 : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"
@@ -1112,7 +1152,7 @@ export default function TryOnStudio() {
                 </div>
               </div>
             ) : status === "uploading" || status === "queued" || status === "processing" ? (
-              <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/50 p-8 text-center">
+              <div className="flex aspect-[3/4] flex-col items-center justify-center rounded-xl border border-border bg-surface/50 p-8 text-center">
                 <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-accent" />
                 <p className="mt-5 font-mono text-[11px] uppercase tracking-[0.2em] text-foreground">
                   {status}
@@ -1120,6 +1160,15 @@ export default function TryOnStudio() {
                 <p className="mt-2 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
                   {statusMessage}
                 </p>
+                {activeJobId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelJob}
+                    className="mt-5 rounded-lg border border-destructive/60 px-4 py-2 font-mono text-[10px] uppercase tracking-wider text-destructive hover:bg-destructive/10"
+                  >
+                    Cancel Generation
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/30 p-8 text-center">
@@ -1158,9 +1207,9 @@ export default function TryOnStudio() {
                 type="button"
                 onClick={handleGenerate}
                 disabled={!readyToGenerate}
-                className={`w-full py-3.5 text-xs font-medium uppercase tracking-[0.18em] transition-colors ${
+                className={`w-full rounded-lg py-3.5 text-xs font-medium uppercase tracking-[0.18em] transition-colors ${
                   readyToGenerate
-                    ? "border border-primary bg-primary text-primary-foreground hover:bg-accent hover:border-accent cursor-pointer"
+                    ? "border border-primary bg-primary text-primary-foreground hover:bg-accent hover:border-accent hover:text-accent-foreground cursor-pointer"
                     : "border border-border bg-muted text-muted-foreground cursor-not-allowed"
                 }`}
               >

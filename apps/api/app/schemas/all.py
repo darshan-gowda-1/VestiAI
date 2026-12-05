@@ -100,6 +100,8 @@ class TryOnResultResponse(BaseModel):
     mask_url: Optional[str] = None
     video_url: Optional[str] = None
     video_provider: Optional[str] = None
+    video_status: str = "none"
+    video_error: Optional[str] = None
     video_generation_time_ms: Optional[int] = None
     background_ssim: Optional[float] = None
     background_psnr: Optional[float] = None
@@ -193,6 +195,8 @@ class ProductResponse(BaseModel):
     status: str
     images: List[ProductImageResponse] = []
     reviews: List[ProductReviewResponse] = []
+    size_chart: List[dict[str, float | str]] = []
+    fit_summary: dict[str, int] = {}
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -207,7 +211,13 @@ class CategoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ── Cart, Wishlist & Order Schemas ───────────────────────────
+class GuestMergeRequest(BaseModel):
+    guest_token: str = Field(..., min_length=10)
+
+
+class GuestMergeResponse(BaseModel):
+    merged_cart_items: int
+    merged_wishlist_items: int
 class CartAddRequest(BaseModel):
     product_id: uuid.UUID
     size: str = Field("M", min_length=1, max_length=16)
@@ -281,6 +291,7 @@ class OrderResponse(BaseModel):
     status: str
     subtotal_usd: float
     discount_usd: float
+    tax_usd: float = 0.0
     shipping_usd: float
     total_usd: float
     promo_code: Optional[str] = None
