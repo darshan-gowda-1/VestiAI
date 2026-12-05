@@ -71,8 +71,29 @@ def _looks_like_html(body_text: str, content_type: str = "") -> bool:
     return "text/html" in ct or head.startswith("<!doctype html") or head.startswith("<html")
 
 
+def _looks_like_dns_error(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(
+        needle in lowered
+        for needle in (
+            "no such host",
+            "getaddrinfo failed",
+            "name or service not known",
+            "temporary failure in name resolution",
+            "nodename nor servname",
+        )
+    )
+
+
 def format_remote_gpu_error(status_code: int, body_text: str, content_type: str = "") -> str:
     """Format actionable non-HTML error messages for Cloudflare/Leffa HTTP errors."""
+    if _looks_like_dns_error(body_text):
+        return (
+            "Cloudflare Quick Tunnel URL could not be resolved (DNS no such host). "
+            "The Kaggle/Colab Leffa worker cell likely stopped (this .trycloudflare.com URL expired), "
+            "or a brand-new tunnel is still propagating DNS. Wait 5-10s and retry, or re-run the "
+            "Kaggle/Colab Leffa cell and paste the new Tunnel URL & Worker Token."
+        )
     if status_code == 530:
         return (
             "Cloudflare Tunnel returned HTTP 530 (the Kaggle/Colab cell stopped or restarted). "
@@ -96,21 +117,24 @@ async def probe_remote_gpu(base_url: str, token: str = "") -> dict[str, Any]:
 
     res: Optional[httpx.Response] = None
     last_exc: Optional[Exception] = None
+    max_attempts = 5
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-        for attempt in range(3):
+        for attempt in range(max_attempts):
             try:
                 res = await client.get(f"{safe_url}/health", headers=headers)
-                if res.status_code in (502, 503, 504, 530) and attempt < 2:
-                    await asyncio.sleep(2.0)
+                if res.status_code in (502, 503, 504, 530) and attempt < max_attempts - 1:
+                    await asyncio.sleep(2.5)
                     continue
                 last_exc = None
                 break
             except httpx.RequestError as exc:
                 last_exc = exc
-                if attempt < 2:
-                    await asyncio.sleep(2.0)
+                if attempt < max_attempts - 1:
+                    await asyncio.sleep(2.5)
                     continue
         if last_exc is not None or res is None:
+            if _looks_like_dns_error(str(last_exc)):
+                raise RuntimeError(format_remote_gpu_error(502, str(last_exc))) from last_exc
             raise RuntimeError(f"Unable to reach Leffa GPU worker at {safe_url}: {last_exc}") from last_exc
 
     if res.status_code == 200:

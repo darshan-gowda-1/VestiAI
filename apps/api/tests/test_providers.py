@@ -100,6 +100,11 @@ def test_remote_gpu_url_validation_and_error_formatting():
         validate_remote_gpu_url("https://www.kaggle.com/code/user/notebook")
 
     assert "HTTP 530" in format_remote_gpu_error(530, "<html>error</html>", "text/html")
+    assert "DNS no such host" in format_remote_gpu_error(
+        502,
+        "Backend error: dial tcp: lookup clean-battery-emacs-faq.trycloudflare.com: no such host",
+        "text/plain",
+    )
     assert "HTTP 524" in format_remote_gpu_error(524, "timeout", "text/plain")
     assert "HTTP 401" in format_remote_gpu_error(401, "Unauthorized", "application/json")
 

@@ -606,21 +606,37 @@ def _launch_worker() -> None:
     )
 
     tunnel_url = None
+    edge_ready = False
     t0 = time.time()
     assert cf_proc.stdout is not None
     while time.time() - t0 < 45:
         line = cf_proc.stdout.readline()
         if not line and cf_proc.poll() is not None:
             break
-        m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line or "")
-        if m:
-            tunnel_url = m.group(0)
+        if not tunnel_url:
+            m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line or "")
+            if m:
+                tunnel_url = m.group(0)
+                continue
+        if "Registered tunnel connection" in (line or ""):
+            edge_ready = True
             break
 
     if not tunnel_url:
         cf_proc.terminate()
         server.should_exit = True
         raise RuntimeError("Cloudflare tunnel did not start within 45s. Please re-run this cell.")
+
+    # Drain cloudflared stdout in background so the OS pipe buffer never fills and blocks the tunnel.
+    def _drain_cf_logs() -> None:
+        if cf_proc.stdout is None:
+            return
+        for _ in cf_proc.stdout:
+            pass
+
+    threading.Thread(target=_drain_cf_logs, daemon=True).start()
+    if not edge_ready:
+        time.sleep(3.0)
 
     print("=" * 68, flush=True)
     print("VestiAI franciszzj/Leffa GPU Worker is LIVE!", flush=True)
