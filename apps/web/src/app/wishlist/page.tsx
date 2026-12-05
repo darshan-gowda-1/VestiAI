@@ -73,7 +73,7 @@ export default function WishlistPage() {
                     <button
                       type="button"
                       onClick={() => openTryOnAnywhere(p)}
-                      className="flex items-center justify-center gap-1.5 border border-accent bg-accent py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-accent-foreground"
+                      className="flex items-center justify-center gap-1.5 rounded-lg border border-accent bg-accent py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-accent-foreground"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>Try On</span>
@@ -87,7 +87,7 @@ export default function WishlistPage() {
                           colorName: p.colors?.[0]?.name || "Atelier Default",
                         })
                       }
-                      className="flex items-center justify-center gap-1.5 border border-primary bg-primary py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
+                      className="flex items-center justify-center gap-1.5 rounded-lg border border-primary bg-primary py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
                     >
                       <ShoppingBag className="h-3.5 w-3.5" />
                       <span>Add Bag</span>

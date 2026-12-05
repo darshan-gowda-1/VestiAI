@@ -56,14 +56,14 @@ export function Garment3DShowcase({ imageUrl, title, subtitle }: Garment3DShowca
     // Gallery Slab Geometry
     const cardGeo = new THREE.BoxGeometry(2.15, 2.85, 0.08);
     const frameMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color("#D4AF75"),
-      metalness: 0.85,
-      roughness: 0.25,
+      color: new THREE.Color("#C6A875"),
+      metalness: 0.78,
+      roughness: 0.28,
     });
     const backMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color("#141418"),
-      metalness: 0.5,
-      roughness: 0.5,
+      color: new THREE.Color("#151515"),
+      metalness: 0.45,
+      roughness: 0.55,
     });
     const frontMat = new THREE.MeshStandardMaterial({
       map: frontTex,
@@ -85,11 +85,11 @@ export function Garment3DShowcase({ imageUrl, title, subtitle }: Garment3DShowca
     // Floating Champagne Halo Rings around garment
     const ringGeo = new THREE.TorusGeometry(1.75, 0.012, 16, 120);
     const ringMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color("#D4AF75"),
-      metalness: 0.9,
-      roughness: 0.2,
+      color: new THREE.Color("#B7A99A"),
+      metalness: 0.75,
+      roughness: 0.28,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.5,
     });
     const ring1 = new THREE.Mesh(ringGeo, ringMat);
     ring1.rotation.x = Math.PI / 2.4;
@@ -155,13 +155,13 @@ export function Garment3DShowcase({ imageUrl, title, subtitle }: Garment3DShowca
     const animate = () => {
       const t = clock.getElapsedTime();
       if (!dragging && autoSpinRef.current) {
-        targetRotY = Math.sin(t * 0.55) * 0.38;
+        targetRotY = Math.sin(t * 0.35) * 0.32;
       }
-      group.rotation.y += (targetRotY - group.rotation.y) * 0.08;
-      group.rotation.x += (targetRotX - group.rotation.x) * 0.08;
-      group.position.y = Math.sin(t * 1.1) * 0.05;
-      ring1.rotation.z = t * 0.25;
-      ring2.rotation.z = -t * 0.18;
+      group.rotation.y += (targetRotY - group.rotation.y) * 0.055;
+      group.rotation.x += (targetRotX - group.rotation.x) * 0.055;
+      group.position.y = Math.sin(t * 0.75) * 0.035;
+      ring1.rotation.z = t * 0.14;
+      ring2.rotation.z = -t * 0.1;
 
       renderer?.render(scene, camera);
       rafId = requestAnimationFrame(animate);
@@ -187,8 +187,8 @@ export function Garment3DShowcase({ imageUrl, title, subtitle }: Garment3DShowca
   }, [imageUrl]);
 
   return (
-    <div className="relative overflow-hidden border border-border bg-gradient-to-b from-surface/90 via-card to-surface/60">
-      <div className="absolute left-4 top-4 z-10 flex items-center gap-2 border border-border/80 bg-background/75 px-3 py-1.5 backdrop-blur-md">
+    <div className="relative overflow-hidden rounded-xl border border-border bg-gradient-to-b from-surface/80 via-card to-surface/50">
+      <div className="absolute left-4 top-4 z-10 flex items-center gap-2 rounded-lg border border-border/80 bg-background/80 px-3 py-1.5 backdrop-blur-md">
         <Rotate3D className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
         <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-foreground">
           Interactive 3D Stage · Drag to Orbit
@@ -198,7 +198,7 @@ export function Garment3DShowcase({ imageUrl, title, subtitle }: Garment3DShowca
       <button
         type="button"
         onClick={() => setAutoSpin((s) => !s)}
-        className="absolute right-4 top-4 z-10 border border-border/80 bg-background/75 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground backdrop-blur-md transition-colors hover:border-accent hover:text-foreground"
+        className="absolute right-4 top-4 z-10 rounded-lg border border-border/80 bg-background/80 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground backdrop-blur-md transition-colors hover:border-accent hover:text-foreground"
       >
         {autoSpin ? "Pause Orbit" : "Auto Orbit"}
       </button>

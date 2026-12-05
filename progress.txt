@@ -207,3 +207,9 @@
 - Added `gender` column (`men` / `women` / `unisex`) to `Product` model (`apps/api/app/models/product.py`), SQLite auto-migration & 13-garment seed (`apps/api/app/core/database.py`: 7 Men's garments + 6 Women's garments), `ProductResponse` schema, and `GET /api/v1/products?gender=men|women`.
 - Updated `Navbar.tsx` (`Men` & `Women` top-level routes), `HomeShowcaseClient.tsx` (Department Portal cards + interactive `All | Men | Women` showcase tabs), `/products` (`<Suspense>` URL sync for `?gender=men|women`, segmented Department Bar, smart category filtering), `/products/[id]` (department breadcrumb), `TryOnStudio.tsx`, and `LiveMirror.tsx` (`All | Men | Women` wardrobe filters).
 - Verified `pyrefly check` (`0` errors), `pytest` (`19` passed), `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`18/18` routes).
+
+## [2026-12-05 22:39] - Obsidian Atelier Theme Redesign
+- Applied exact **Obsidian Atelier** design tokens (`globals.css`, `ThemeProvider.tsx`, `layout.tsx`): Warm Ivory background (`#F5F1E8`), Deep Charcoal primary (`#151515`), Muted Champagne accent (`#C6A875`), Taupe secondary (`#B7A99A`), Editorial Serif + modern Sans-Serif typography.
+- Tuned Three.js `AtelierHero3D` & `Garment3DShowcase` animations to smooth, restrained, cinematic pacing and upgraded buttons to minimal rounded geometry (`rounded-lg`).
+- Redesigned product cards (`HomeShowcaseClient.tsx`, `products/page.tsx`) around large `3:4` studio photography and generous whitespace.
+- Verified `next typegen`, `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`18/18` routes).

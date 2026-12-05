@@ -6,9 +6,9 @@ import { CartDrawer } from "@/components/CartDrawer";
 import { TryOnAnywhereModal } from "@/components/TryOnAnywhereModal";
 
 export const metadata: Metadata = {
-  title: "VestiAI — Luxury AI Fashion Commerce & Try-On-Anywhere Atelier",
+  title: "VestiAI — Obsidian Atelier · Luxury Fashion Commerce & Try-On-Anywhere",
   description:
-    "Obsidian Noir fashion storefront with Try On Anywhere, Three.js 3D showcase, franciszzj/Leffa diffusion synthesis, and Image-to-Live-Video runway transitions.",
+    "Obsidian Atelier luxury fashion storefront in Warm Ivory & Deep Charcoal with Try On Anywhere, interactive Three.js 3D showcase, franciszzj/Leffa synthesis, and live video transitions.",
   keywords: [
     "virtual try-on",
     "AI fashion e-commerce",
@@ -26,7 +26,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      data-theme="dark"
+      data-theme="light"
       className="h-full antialiased"
     >
       <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-accent selection:text-accent-foreground">

@@ -47,12 +47,12 @@ export default function HomePage() {
         <section className="relative overflow-hidden border-b border-border">
           <AtelierHero3D />
 
-          <div className="relative z-10 mx-auto grid max-w-7xl gap-12 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:items-center lg:gap-16 lg:py-24">
-            <div className="lg:col-span-7 space-y-8">
-              <div className="inline-flex items-center gap-3 border border-accent/40 bg-background/70 px-3.5 py-1.5 backdrop-blur-md">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
-                  Obsidian Noir Collection · Leffa + Hybrid I2V
+          <div className="relative z-10 mx-auto grid max-w-7xl gap-14 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:items-center lg:gap-16 lg:py-24">
+            <div className="lg:col-span-7 space-y-8 animate-cinematic-reveal">
+              <div className="inline-flex items-center gap-3 rounded-full border border-border bg-card/85 px-4 py-1.5 backdrop-blur-md">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                  Obsidian Atelier · Warm Ivory Collection
                 </span>
               </div>
 
@@ -62,34 +62,34 @@ export default function HomePage() {
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                VestiAI unites luxury ready-to-wear e-commerce with{" "}
-                <strong className="text-foreground">Try On Anywhere</strong>,{" "}
-                interactive <strong className="text-foreground">Three.js 3D stages</strong>, and{" "}
-                <strong className="text-foreground">Image-to-Live-Video transitions</strong> powered by{" "}
-                <span className="font-mono text-sm text-accent">franciszzj/Leffa</span>.
+                VestiAI unites minimalist luxury fashion e-commerce with{" "}
+                <strong className="text-foreground font-medium">Try On Anywhere</strong>,{" "}
+                restrained <strong className="text-foreground font-medium">Three.js 3D stages</strong>, and{" "}
+                <strong className="text-foreground font-medium">Image-to-Live-Video transitions</strong> powered by{" "}
+                <span className="font-mono text-sm text-foreground">franciszzj/Leffa</span>.
               </p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <Link
                   href="/products"
-                  className="inline-flex items-center gap-2.5 border border-accent bg-accent px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90"
+                  className="inline-flex items-center gap-2.5 rounded-lg border border-primary bg-primary px-7 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-all duration-300 hover:bg-accent hover:border-accent hover:text-accent-foreground"
                 >
                   <Sparkles className="h-4 w-4" strokeWidth={1.5} />
-                  <span>Shop &amp; Try On</span>
+                  <span>Explore Collection</span>
                 </Link>
                 <Link
                   href="/studio"
-                  className="inline-flex items-center gap-2 border border-border bg-card/85 px-6 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground backdrop-blur-md transition-colors hover:border-accent"
+                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-card/90 px-6 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground backdrop-blur-md transition-all duration-300 hover:border-primary"
                 >
-                  <span>Pro Fitting Studio</span>
+                  <span>Fitting Studio</span>
                   <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
                 </Link>
                 <Link
                   href="/live"
-                  className="inline-flex items-center gap-2 border border-border bg-card/85 px-6 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground backdrop-blur-md transition-colors hover:border-accent"
+                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-card/90 px-6 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-foreground backdrop-blur-md transition-all duration-300 hover:border-primary"
                 >
                   <Film className="h-4 w-4 text-accent" strokeWidth={1.5} />
-                  <span>Live Video Mirror</span>
+                  <span>Live Mirror</span>
                 </Link>
               </div>
 
@@ -115,7 +115,7 @@ export default function HomePage() {
 
             {/* Interactive Split Hero Frame */}
             <div className="lg:col-span-5">
-              <div className="mx-auto max-w-md border border-border bg-card/75 p-3 backdrop-blur-md shadow-2xl">
+              <div className="mx-auto max-w-md overflow-hidden rounded-xl border border-border bg-card/90 p-3.5 backdrop-blur-md shadow-[0_24px_60px_-20px_rgba(21,21,21,0.14)]">
                 <CompareSlider
                   beforeSrc="/images/model-portrait.png"
                   afterSrc="/images/model-after.png"
@@ -124,7 +124,7 @@ export default function HomePage() {
                 />
                 <div className="mt-3 flex items-center justify-between px-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                   <span>Drag handle · Flow-Field Try-On</span>
-                  <span className="text-accent">Charcoal Wool Blazer</span>
+                  <span className="text-foreground">Charcoal Wool Blazer</span>
                 </div>
               </div>
             </div>
@@ -148,7 +148,7 @@ export default function HomePage() {
               </div>
               <Link
                 href="/analytics"
-                className="inline-flex items-center gap-2 border border-border bg-card px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground hover:border-accent"
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground transition-colors hover:border-primary"
               >
                 <Activity className="h-3.5 w-3.5 text-accent" />
                 <span>Inspect ML Telemetry Lab</span>

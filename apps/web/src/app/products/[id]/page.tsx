@@ -299,7 +299,7 @@ function ProductDetailContent() {
                   <button
                     type="button"
                     onClick={() => openTryOnAnywhere(product)}
-                    className="flex w-full items-center justify-center gap-2 border border-accent bg-accent py-4 font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-foreground transition-opacity hover:opacity-90"
+                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-accent bg-accent py-4 font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-foreground transition-opacity hover:opacity-90"
                   >
                     <Sparkles className="h-4 w-4" />
                     <span>Try On Anywhere · Live Leffa + Video Preview</span>
@@ -310,7 +310,7 @@ function ProductDetailContent() {
                       type="button"
                       onClick={handleAddToBag}
                       disabled={adding}
-                      className="col-span-4 flex items-center justify-center gap-2 border border-primary bg-primary py-3.5 font-mono text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground disabled:opacity-50"
+                      className="col-span-4 flex items-center justify-center gap-2 rounded-lg border border-primary bg-primary py-3.5 font-mono text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground disabled:opacity-50"
                     >
                       <ShoppingBag className="h-4 w-4" />
                       <span>{adding ? "Adding..." : `Add Size ${selectedSize} to Bag`}</span>
@@ -320,7 +320,7 @@ function ProductDetailContent() {
                       type="button"
                       onClick={() => toggleWishlist(product.id)}
                       aria-label="Toggle wishlist"
-                      className="col-span-1 flex items-center justify-center border border-border bg-card hover:border-accent"
+                      className="col-span-1 flex items-center justify-center rounded-lg border border-border bg-card hover:border-accent"
                     >
                       <Heart
                         className={`h-4 w-4 ${inWish ? "fill-accent text-accent" : "text-foreground"}`}
@@ -490,7 +490,7 @@ function ProductDetailContent() {
                   <button
                     type="submit"
                     disabled={reviewBusy}
-                    className="w-full border border-accent bg-accent py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-accent-foreground"
+                    className="w-full rounded-lg border border-primary bg-primary py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent hover:text-accent-foreground"
                   >
                     {reviewBusy ? "Submitting..." : "Publish Review"}
                   </button>

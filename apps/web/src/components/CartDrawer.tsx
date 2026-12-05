@@ -69,7 +69,7 @@ export function CartDrawer() {
               <Link
                 href="/products"
                 onClick={() => setCartOpen(false)}
-                className="mt-6 inline-flex items-center gap-2 border border-accent bg-accent px-6 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-accent-foreground"
+                className="mt-6 inline-flex items-center gap-2 rounded-lg border border-primary bg-primary px-6 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-primary-foreground"
               >
                 <span>Browse Collection</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -175,7 +175,7 @@ export function CartDrawer() {
             <Link
               href="/checkout"
               onClick={() => setCartOpen(false)}
-              className="flex w-full items-center justify-center gap-2 border border-accent bg-accent py-3.5 font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-foreground transition-colors hover:opacity-90"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary bg-primary py-3.5 font-mono text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent hover:text-accent-foreground"
             >
               <span>Proceed to Checkout</span>
               <ArrowRight className="h-4 w-4" strokeWidth={1.5} />

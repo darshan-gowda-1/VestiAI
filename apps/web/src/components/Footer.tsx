@@ -64,7 +64,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-border pt-6 text-[11px] text-muted-foreground sm:flex-row sm:items-center">
           <span className="font-mono uppercase tracking-[0.14em]">
-            © 2026 VestiAI · Noir Atelier
+            © 2026 VestiAI · Obsidian Atelier
           </span>
           <span className="font-mono">
             Engine: franciszzj/Leffa + Three.js + Hybrid SVD-XT I2V

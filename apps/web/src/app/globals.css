@@ -1,41 +1,48 @@
 @import "tailwindcss";
 
-/* ── Obsidian Noir & Champagne Gold (Default Luxury Theme) ─────────────── */
+/* ── Obsidian Atelier (Default Warm Ivory Luxury Editorial Theme) ─────── */
 :root,
+[data-theme="light"] {
+  --font-serif: "Cormorant Garamond", "Didot", "Georgia", "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+
+  --background: #F5F1E8;
+  --foreground: #151515;
+  --surface: #ECE6DA;
+  --card: #FBF9F4;
+  --card-foreground: #151515;
+  --muted: #E5DEC9;
+  --muted-foreground: #6C6358;
+  --secondary: #B7A99A;
+  --accent: #C6A875;
+  --accent-foreground: #151515;
+  --primary: #151515;
+  --primary-foreground: #F5F1E8;
+  --border: #DFD7C8;
+  --destructive: #A63A3A;
+}
+
+/* ── Obsidian Noir (Optional Dark Atelier Variant) ────────────────────── */
 [data-theme="dark"] {
   --font-serif: "Cormorant Garamond", "Didot", "Georgia", "Times New Roman", serif;
   --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
-  --background: #09090B;
-  --foreground: #F5F2EB;
-  --surface: #121216;
-  --card: #16161B;
-  --card-foreground: #F5F2EB;
-  --muted: #1E1E24;
-  --muted-foreground: #9D968A;
-  --accent: #D4AF75;
-  --accent-foreground: #09090B;
-  --primary: #F5F2EB;
-  --primary-foreground: #09090B;
-  --border: #27272E;
-  --destructive: #E06C6C;
-}
 
-/* ── Warm Atelier Ivory Light Theme Toggle ─────────────────────────────── */
-[data-theme="light"] {
-  --background: #FAF8F5;
-  --foreground: #171614;
-  --surface: #F2EDE4;
-  --card: #FFFFFF;
-  --card-foreground: #171614;
-  --muted: #EDE8DF;
-  --muted-foreground: #6C675F;
-  --accent: #8A5A44;
-  --accent-foreground: #FAF8F5;
-  --primary: #171614;
-  --primary-foreground: #FAF8F5;
-  --border: #E2DCD0;
-  --destructive: #A63A3A;
+  --background: #151515;
+  --foreground: #F5F1E8;
+  --surface: #1D1C1A;
+  --card: #1A1917;
+  --card-foreground: #F5F1E8;
+  --muted: #262421;
+  --muted-foreground: #B7A99A;
+  --secondary: #B7A99A;
+  --accent: #C6A875;
+  --accent-foreground: #151515;
+  --primary: #F5F1E8;
+  --primary-foreground: #151515;
+  --border: #2C2924;
+  --destructive: #D96B6B;
 }
 
 @theme inline {
@@ -46,6 +53,7 @@
   --color-card-foreground: var(--card-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-primary: var(--primary);
@@ -61,14 +69,14 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
-  transition: background-color 0.28s ease, color 0.28s ease;
+  transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.35s ease;
 }
 
 html {
   scroll-behavior: smooth;
 }
 
-/* ── 3D Perspective & Luxury Card Sheen ─────────────────────────────────── */
+/* ── Restrained, Cinematic Editorial Motion ──────────────────────────── */
 .perspective-1200 {
   perspective: 1200px;
 }
@@ -77,17 +85,23 @@ html {
   transform-style: preserve-3d;
 }
 
-@keyframes champagne-sweep {
-  0% {
-    transform: translateX(-120%) skewX(-18deg);
+.cinematic-ease {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cinematic-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
   }
-  100% {
-    transform: translateX(220%) skewX(-18deg);
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-.animate-champagne-sweep {
-  animation: champagne-sweep 3.2s ease-in-out infinite;
+.animate-cinematic-reveal {
+  animation: cinematic-reveal 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes scanline-glide {
@@ -103,5 +117,5 @@ html {
 }
 
 .animate-scanline {
-  animation: scanline-glide 2.8s ease-in-out infinite;
+  animation: scanline-glide 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }

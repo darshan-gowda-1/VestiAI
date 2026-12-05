@@ -94,7 +94,7 @@ function ProductsStorefrontContent() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-12 sm:px-8">
         {/* Prominent Department Separation Bar */}
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border border-border bg-card p-2">
+        <div className="mb-10 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-2">
           <div className="flex flex-wrap gap-1.5">
             {DEPARTMENTS.map((d) => {
               const isSel = department === d.id;
@@ -103,9 +103,9 @@ function ProductsStorefrontContent() {
                   key={d.id}
                   type="button"
                   onClick={() => handleSelectDepartment(d.id)}
-                  className={`px-5 py-2.5 font-mono text-xs uppercase tracking-[0.18em] transition-colors ${
+                  className={`rounded-lg px-5 py-2.5 font-mono text-xs uppercase tracking-[0.18em] transition-all duration-300 ${
                     isSel
-                      ? "bg-accent text-accent-foreground font-semibold"
+                      ? "bg-primary text-primary-foreground font-medium"
                       : "text-muted-foreground hover:bg-surface hover:text-foreground"
                   }`}
                 >
@@ -114,7 +114,7 @@ function ProductsStorefrontContent() {
               );
             })}
           </div>
-          <span className="hidden px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground md:inline">
+          <span className="hidden px-4 font-mono text-[10px] uppercase tracking-[0.16em] text-secondary md:inline">
             {activeDeptInfo.subtitle}
           </span>
         </div>
@@ -140,7 +140,7 @@ function ProductsStorefrontContent() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search garments..."
-                className="w-full border border-border bg-card py-2.5 pl-10 pr-4 text-xs focus:border-accent focus:outline-none"
+                className="w-full rounded-lg border border-border bg-card py-2.5 pl-10 pr-4 text-xs focus:border-primary focus:outline-none"
               />
             </div>
 
@@ -148,7 +148,7 @@ function ProductsStorefrontContent() {
               value={sort}
               onChange={(e) => setSort(e.target.value)}
               aria-label="Sort products"
-              className="border border-border bg-card px-3 py-2.5 font-mono text-[11px] uppercase tracking-wider text-foreground focus:border-accent focus:outline-none"
+              className="rounded-lg border border-border bg-card px-3 py-2.5 font-mono text-[11px] uppercase tracking-wider text-foreground focus:border-primary focus:outline-none"
             >
               <option value="featured">Sort: Featured</option>
               <option value="price_asc">Price: Low → High</option>
@@ -169,10 +169,10 @@ function ProductsStorefrontContent() {
                   key={cat.slug}
                   type="button"
                   onClick={() => setActiveCategory(cat.slug)}
-                  className={`border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors ${
+                  className={`rounded-lg border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-all duration-300 ${
                     active
-                      ? "border-accent bg-accent text-accent-foreground"
-                      : "border-border bg-transparent text-muted-foreground hover:border-foreground/50 hover:text-foreground"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card/60 text-muted-foreground hover:border-foreground/50 hover:text-foreground"
                   }`}
                 >
                   {cat.label}
@@ -186,15 +186,15 @@ function ProductsStorefrontContent() {
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               Silhouette:
             </span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {FIT_FILTERS.map((f) => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setFitType(f)}
-                  className={`border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider ${
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
                     fitType === f
-                      ? "border-foreground bg-foreground text-background"
+                      ? "border-primary bg-primary text-primary-foreground"
                       : "border-border text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -251,38 +251,29 @@ function ProductsStorefrontContent() {
             </div>
           </div>
         ) : (
-          <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-3">
             {products.map((p) => {
               const inWish = wishlistIds.has(p.id);
               const imgUrl = p.images[0]?.url || "/images/garment-blazer.png";
               return (
                 <div
                   key={p.id}
-                  className="group flex flex-col border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:border-accent/60 hover:shadow-[0_18px_40px_-15px_rgba(212,175,117,0.18)]"
+                  className="group flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card transition-all duration-700 cinematic-ease hover:-translate-y-1 hover:border-accent/70 hover:shadow-[0_22px_50px_-18px_rgba(21,21,21,0.12)]"
                 >
                   <div className="relative aspect-[3/4] overflow-hidden bg-surface">
                     <Link href={`/products/${p.id}`} className="block h-full w-full">
                       <img
                         src={imgUrl}
                         alt={p.name}
-                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                        className="h-full w-full object-cover transition-transform duration-700 cinematic-ease group-hover:scale-[1.03]"
                       />
                     </Link>
-
-                    <div className="absolute left-3 top-3 flex items-center gap-1.5">
-                      <span className="border border-border/80 bg-background/85 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-foreground backdrop-blur-md">
-                        {p.gender === "men" ? "Men" : p.gender === "women" ? "Women" : "Unisex"}
-                      </span>
-                      <span className="border border-accent/40 bg-background/85 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-accent backdrop-blur-md">
-                        {p.fit_type || "Tailored"}
-                      </span>
-                    </div>
 
                     <button
                       type="button"
                       onClick={() => toggleWishlist(p.id)}
                       aria-label="Save to wishlist"
-                      className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center border border-border/80 bg-background/80 backdrop-blur-md hover:border-accent"
+                      className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background/85 backdrop-blur-md transition-colors hover:border-accent"
                     >
                       <Heart
                         className={`h-3.5 w-3.5 ${inWish ? "fill-accent text-accent" : "text-foreground"}`}
@@ -291,36 +282,39 @@ function ProductsStorefrontContent() {
                     </button>
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-5">
-                    <div>
-                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                        <span>{p.category_name || "Garment"}</span>
-                        <span className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1 text-accent">
-                            <Star className="h-3 w-3 fill-accent" />
-                            {(p.rating_avg || 4.9).toFixed(1)}
-                          </span>
-                          {p.price !== undefined && p.price !== null && (
-                            <span className="text-foreground font-medium">${p.price.toFixed(0)}</span>
-                          )}
+                  <div className="flex flex-1 flex-col justify-between p-6">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-secondary">
+                        <span>
+                          {p.gender === "men" ? "Men" : p.gender === "women" ? "Women" : "Atelier"} · {p.category_name || "Garment"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                          <Star className="h-2.5 w-2.5 fill-accent text-accent" />
+                          {(p.rating_avg || 4.9).toFixed(1)}
                         </span>
                       </div>
 
-                      <Link href={`/products/${p.id}`}>
-                        <h3 className="mt-2 font-serif text-2xl font-normal text-foreground group-hover:text-accent transition-colors">
-                          {p.name}
-                        </h3>
-                      </Link>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <Link href={`/products/${p.id}`}>
+                          <h3 className="font-serif text-2xl font-normal leading-snug text-foreground group-hover:text-accent transition-colors">
+                            {p.name}
+                          </h3>
+                        </Link>
+                        {p.price !== undefined && p.price !== null && (
+                          <span className="shrink-0 font-mono text-sm font-medium text-foreground">
+                            ${p.price.toFixed(0)}
+                          </span>
+                        )}
+                      </div>
 
                       {p.description && (
-                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                           {p.description}
                         </p>
                       )}
 
-                      {/* Color Swatches */}
                       {p.colors && p.colors.length > 0 && (
-                        <div className="mt-3 flex items-center gap-1.5">
+                        <div className="flex items-center gap-2 pt-1">
                           {p.colors.map((c) => (
                             <span
                               key={c.name}
@@ -330,17 +324,17 @@ function ProductsStorefrontContent() {
                             />
                           ))}
                           <span className="ml-1 font-mono text-[10px] text-muted-foreground">
-                            {(p.sizes || ["XS", "S", "M", "L"]).join(" · ")}
+                            {p.fit_type || "Tailored"}
                           </span>
                         </div>
                       )}
                     </div>
 
-                    <div className="mt-5 grid grid-cols-2 gap-2.5">
+                    <div className="mt-6 grid grid-cols-2 gap-3">
                       <button
                         type="button"
                         onClick={() => openTryOnAnywhere(p)}
-                        className="flex items-center justify-center gap-1.5 border border-accent bg-accent py-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent-foreground transition-opacity hover:opacity-90"
+                        className="flex items-center justify-center gap-1.5 rounded-lg border border-accent/80 bg-accent py-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent-foreground transition-all duration-300 hover:opacity-90"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         <span>Try On</span>
@@ -354,10 +348,10 @@ function ProductsStorefrontContent() {
                             colorName: p.colors?.[0]?.name || "Atelier Default",
                           })
                         }
-                        className="flex items-center justify-center gap-1.5 border border-primary bg-primary py-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground"
+                        className="flex items-center justify-center gap-1.5 rounded-lg border border-primary bg-primary py-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-primary-foreground transition-all duration-300 hover:bg-transparent hover:text-foreground"
                       >
                         <ShoppingBag className="h-3.5 w-3.5" />
-                        <span>Add to Bag</span>
+                        <span>Add Bag</span>
                       </button>
                     </div>
                   </div>

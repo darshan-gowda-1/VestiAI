@@ -129,7 +129,7 @@ export function TryOnAnywhereModal() {
         onClick={closeTryOnAnywhere}
       />
 
-      <div className="relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden border border-border bg-background text-foreground shadow-2xl">
+      <div className="relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl">
         {/* Top Bar */}
         <div className="flex items-center justify-between border-b border-border bg-surface/80 px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -182,9 +182,9 @@ export function TryOnAnywhereModal() {
                       key={sz}
                       type="button"
                       onClick={() => setSelectedSize(sz)}
-                      className={`border px-3 py-1 font-mono text-xs transition-colors ${
+                      className={`rounded-lg border px-3 py-1 font-mono text-xs transition-colors ${
                         selectedSize === sz
-                          ? "border-accent bg-accent text-accent-foreground"
+                          ? "border-primary bg-primary text-primary-foreground"
                           : "border-border text-muted-foreground hover:border-foreground"
                       }`}
                     >
@@ -281,7 +281,7 @@ export function TryOnAnywhereModal() {
                 type="button"
                 onClick={handleRunQuickTryOn}
                 disabled={running || uploading}
-                className="flex w-full items-center justify-center gap-2 border border-accent bg-accent py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-accent bg-accent py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{running ? "Synthesizing Look..." : "Try On With Leffa"}</span>
@@ -290,7 +290,7 @@ export function TryOnAnywhereModal() {
               <button
                 type="button"
                 onClick={handleAddFittedToCart}
-                className="flex w-full items-center justify-center gap-2 border border-primary bg-primary py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary bg-primary py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground"
               >
                 <ShoppingBag className="h-3.5 w-3.5" />
                 <span>Add Size {selectedSize} to Bag</span>

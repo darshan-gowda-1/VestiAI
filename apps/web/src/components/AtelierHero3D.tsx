@@ -48,25 +48,25 @@ export function AtelierHero3D({ className = "" }: { className?: string }) {
     }
 
     const wireMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color("#D4AF75"),
-      emissive: new THREE.Color("#634922"),
-      emissiveIntensity: 0.35,
+      color: new THREE.Color("#C6A875"),
+      emissive: new THREE.Color("#B7A99A"),
+      emissiveIntensity: 0.22,
       wireframe: true,
       transparent: true,
-      opacity: 0.22,
-      roughness: 0.3,
-      metalness: 0.85,
+      opacity: 0.24,
+      roughness: 0.4,
+      metalness: 0.65,
     });
     const clothMesh = new THREE.Mesh(planeGeo, wireMat);
     clothMesh.rotation.x = -Math.PI / 3.2;
     clothMesh.position.set(1.2, -0.4, -0.8);
     scene.add(clothMesh);
 
-    // Subtle Secondary Silk Veil
+    // Restrained Secondary Taupe Silk Veil
     const veilMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color("#B88B4A"),
+      color: new THREE.Color("#B7A99A"),
       transparent: true,
-      opacity: 0.06,
+      opacity: 0.09,
       side: THREE.DoubleSide,
     });
     const veilMesh = new THREE.Mesh(planeGeo, veilMat);
@@ -85,10 +85,10 @@ export function AtelierHero3D({ className = "" }: { className?: string }) {
     }
     particleGeo.setAttribute("position", new THREE.BufferAttribute(particlePos, 3));
     const particleMat = new THREE.PointsMaterial({
-      color: new THREE.Color("#E5C992"),
-      size: 0.036,
+      color: new THREE.Color("#C6A875"),
+      size: 0.032,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.48,
     });
     const particles = new THREE.Points(particleGeo, particleMat);
     scene.add(particles);
@@ -120,16 +120,16 @@ export function AtelierHero3D({ className = "" }: { className?: string }) {
     const clock = new THREE.Clock();
 
     const renderFrame = () => {
-      const t = prefersReduced ? 0.5 : clock.getElapsedTime() * 0.72;
-      pointer.x += (pointer.tx - pointer.x) * 0.05;
-      pointer.y += (pointer.ty - pointer.y) * 0.05;
+      const t = prefersReduced ? 0.5 : clock.getElapsedTime() * 0.42;
+      pointer.x += (pointer.tx - pointer.x) * 0.035;
+      pointer.y += (pointer.ty - pointer.y) * 0.035;
 
       for (let i = 0; i < posAttr.count; i++) {
         const vx = posAttr.getX(i);
         const vy = baseY[i];
-        const wave1 = Math.sin(vx * 0.65 + t) * 0.42;
-        const wave2 = Math.cos(vy * 0.85 + t * 0.8) * 0.24;
-        const pointerRipple = Math.sin((vx - pointer.x * 3) * 0.8) * 0.14;
+        const wave1 = Math.sin(vx * 0.55 + t) * 0.34;
+        const wave2 = Math.cos(vy * 0.72 + t * 0.7) * 0.18;
+        const pointerRipple = Math.sin((vx - pointer.x * 2.5) * 0.7) * 0.09;
         posAttr.setZ(i, baseZ[i] + wave1 + wave2 + pointerRipple);
       }
       posAttr.needsUpdate = true;

@@ -82,8 +82,8 @@ export function HomeShowcaseClient() {
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-5 space-y-6">
-              <div className="inline-flex items-center gap-2 border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
-                <Rotate3D className="h-3.5 w-3.5" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                <Rotate3D className="h-3.5 w-3.5 text-accent" />
                 <span>3D Garment Stage &amp; Live Motion</span>
               </div>
 
@@ -92,18 +92,18 @@ export function HomeShowcaseClient() {
               </h2>
 
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Every silhouette in VestiAI pairs physical fabric metadata with real-time WebGL 3D inspection and our{" "}
-                <strong className="text-foreground">Photo → Fitted Look → Live Runway Video</strong> transition engine.
+                Every silhouette in VestiAI pairs physical fabric metadata with calm WebGL 3D inspection and our{" "}
+                <strong className="text-foreground font-medium">Photo → Fitted Look → Live Runway Video</strong> transition engine.
               </p>
 
               {/* Mode Selector */}
-              <div className="inline-flex border border-border bg-card p-1">
+              <div className="inline-flex rounded-xl border border-border bg-card p-1">
                 <button
                   type="button"
                   onClick={() => setStageMode("3d")}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-all duration-300 ${
                     stageMode === "3d"
-                      ? "bg-accent text-accent-foreground"
+                      ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -113,9 +113,9 @@ export function HomeShowcaseClient() {
                 <button
                   type="button"
                   onClick={() => setStageMode("video")}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-all duration-300 ${
                     stageMode === "video"
-                      ? "bg-accent text-accent-foreground"
+                      ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -138,16 +138,16 @@ export function HomeShowcaseClient() {
                         setActive3DIdx(idx);
                         setStageMode("3d");
                       }}
-                      className={`flex items-center gap-3 border p-2.5 text-left transition-colors ${
+                      className={`flex items-center gap-3 rounded-lg border p-2.5 text-left transition-all duration-300 ${
                         active3DIdx === idx && stageMode === "3d"
                           ? "border-accent bg-accent/10"
-                          : "border-border bg-card hover:border-foreground/40"
+                          : "border-border bg-card hover:border-primary/40"
                       }`}
                     >
                       <img
                         src={item.image}
                         alt={item.name}
-                        className="h-11 w-9 shrink-0 object-cover border border-border"
+                        className="h-11 w-9 shrink-0 rounded object-cover border border-border"
                       />
                       <div className="min-w-0">
                         <p className="truncate font-serif text-sm font-medium">{item.name}</p>
@@ -163,14 +163,14 @@ export function HomeShowcaseClient() {
                   <button
                     type="button"
                     onClick={() => activePiece.product && openTryOnAnywhere(activePiece.product)}
-                    className="inline-flex items-center gap-2 border border-accent bg-accent px-5 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90"
+                    className="inline-flex items-center gap-2 rounded-lg border border-primary bg-primary px-5 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-primary-foreground transition-all duration-300 hover:bg-accent hover:border-accent hover:text-accent-foreground"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>Try On This Look</span>
                   </button>
                   <Link
                     href={`/products/${activePiece.product.id}`}
-                    className="inline-flex items-center gap-2 border border-border bg-card px-5 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground hover:border-accent"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-5 py-3 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground transition-colors hover:border-primary"
                   >
                     <span>Product Specs</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -208,19 +208,19 @@ export function HomeShowcaseClient() {
       {/* ── Men's Wear vs Women's Wear Editorial Departments ─────────────── */}
       <section className="border-b border-border bg-background py-16">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-8 md:grid-cols-2">
             <Link
               href="/products?gender=men"
-              className="group relative flex min-h-[280px] items-end overflow-hidden border border-border bg-card p-7 transition-colors hover:border-accent"
+              className="group relative flex min-h-[290px] items-end overflow-hidden rounded-xl border border-border bg-card p-8 transition-all duration-700 cinematic-ease hover:border-accent"
             >
               <img
                 src="/images/garment-blazer.png"
                 alt="Men's Wear"
-                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-65 transition-transform duration-700 group-hover:scale-105"
+                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-80 transition-transform duration-700 cinematic-ease group-hover:scale-[1.03]"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-transparent" />
               <div className="relative z-10 max-w-xs space-y-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-secondary">
                   Department 01
                 </span>
                 <h3 className="font-serif text-3xl font-normal text-foreground">
@@ -229,7 +229,7 @@ export function HomeShowcaseClient() {
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Architectural wool blazers, brushed oxford shirting, heavyweight tees, and double-pleated trousers.
                 </p>
-                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground group-hover:text-accent transition-colors">
                   <span>Shop Men&apos;s Atelier</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </span>
@@ -238,16 +238,16 @@ export function HomeShowcaseClient() {
 
             <Link
               href="/products?gender=women"
-              className="group relative flex min-h-[280px] items-end overflow-hidden border border-border bg-card p-7 transition-colors hover:border-accent"
+              className="group relative flex min-h-[290px] items-end overflow-hidden rounded-xl border border-border bg-card p-8 transition-all duration-700 cinematic-ease hover:border-accent"
             >
               <img
                 src="/images/garment-silk-blouse.png"
                 alt="Women's Wear"
-                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-65 transition-transform duration-700 group-hover:scale-105"
+                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-80 transition-transform duration-700 cinematic-ease group-hover:scale-[1.03]"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-transparent" />
               <div className="relative z-10 max-w-xs space-y-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-secondary">
                   Department 02
                 </span>
                 <h3 className="font-serif text-3xl font-normal text-foreground">
@@ -256,7 +256,7 @@ export function HomeShowcaseClient() {
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Bias-cut mulberry silk dresses, champagne blouses, satin midi skirts, lambskin moto &amp; camel overcoats.
                 </p>
-                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-foreground group-hover:text-accent transition-colors">
                   <span>Shop Women&apos;s Atelier</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </span>
@@ -280,7 +280,7 @@ export function HomeShowcaseClient() {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              <div className="inline-flex border border-border bg-card p-1">
+              <div className="inline-flex rounded-xl border border-border bg-card p-1">
                 {(
                   [
                     ["all", "All"],
@@ -292,9 +292,9 @@ export function HomeShowcaseClient() {
                     key={g}
                     type="button"
                     onClick={() => setDeptFilter(g)}
-                    className={`px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
+                    className={`rounded-lg px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-all duration-300 ${
                       deptFilter === g
-                        ? "bg-accent text-accent-foreground"
+                        ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -313,21 +313,21 @@ export function HomeShowcaseClient() {
             </div>
           </div>
 
-          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             {(filteredProducts.length > 0 ? filteredProducts.slice(0, 8) : []).map((item) => {
               const inWish = wishlistIds.has(item.id);
               const imgUrl = item.images[0]?.url || "/images/garment-blazer.png";
               return (
                 <div
                   key={item.id}
-                  className="group relative flex flex-col border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:border-accent/60 hover:shadow-[0_18px_40px_-15px_rgba(212,175,117,0.2)]"
+                  className="group relative flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card transition-all duration-700 cinematic-ease hover:-translate-y-1 hover:border-accent/70 hover:shadow-[0_22px_50px_-18px_rgba(21,21,21,0.12)]"
                 >
                   <div className="relative aspect-[3/4] overflow-hidden bg-surface">
                     <Link href={`/products/${item.id}`} className="block h-full w-full">
                       <img
                         src={imgUrl}
                         alt={item.name}
-                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                        className="h-full w-full object-cover transition-transform duration-700 cinematic-ease group-hover:scale-[1.03]"
                       />
                     </Link>
 
@@ -335,72 +335,72 @@ export function HomeShowcaseClient() {
                       type="button"
                       onClick={() => toggleWishlist(item.id)}
                       aria-label="Toggle wishlist"
-                      className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center border border-border/80 bg-background/80 backdrop-blur-md transition-colors hover:border-accent"
+                      className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full border border-border/70 bg-background/85 backdrop-blur-md transition-colors hover:border-accent"
                     >
                       <Heart
                         className={`h-3.5 w-3.5 ${inWish ? "fill-accent text-accent" : "text-foreground"}`}
                         strokeWidth={1.5}
                       />
                     </button>
-
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                    <div className="absolute inset-x-3 bottom-3 flex gap-2 opacity-0 translate-y-2 transition-all duration-300 group-hover:opacity-100 group-hover:translate-y-0">
-                      <button
-                        type="button"
-                        onClick={() => openTryOnAnywhere(item)}
-                        className="flex flex-1 items-center justify-center gap-1.5 border border-accent bg-accent py-2 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent-foreground"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Try On</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          addToCart({
-                            productId: item.id,
-                            size: item.sizes?.[1] || "M",
-                            colorName: item.colors?.[0]?.name || "Atelier Default",
-                          })
-                        }
-                        aria-label="Quick add to bag"
-                        className="flex items-center justify-center border border-primary bg-primary px-3 py-2 text-primary-foreground"
-                      >
-                        <ShoppingBag className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
-                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-secondary">
                         <span>
                           {item.gender === "men" ? "Men · " : item.gender === "women" ? "Women · " : ""}
                           {item.category_name || "Atelier"}
                         </span>
-                        <span className="flex items-center gap-1 text-accent">
-                          <Star className="h-2.5 w-2.5 fill-accent" />
+                        <span className="flex items-center gap-1 text-muted-foreground">
+                          <Star className="h-2.5 w-2.5 fill-accent text-accent" />
                           <span>{(item.rating_avg || 4.9).toFixed(1)}</span>
                         </span>
                       </div>
                       <Link href={`/products/${item.id}`}>
-                        <h3 className="mt-1.5 font-serif text-lg font-medium text-foreground group-hover:text-accent transition-colors">
+                        <h3 className="mt-2 font-serif text-xl font-normal text-foreground group-hover:text-accent transition-colors">
                           {item.name}
                         </h3>
                       </Link>
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
-                      <span className="font-mono text-sm font-medium text-foreground">
-                        ${(item.price || 0).toFixed(0)}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {(item.colors || []).slice(0, 3).map((c) => (
-                          <span
-                            key={c.name}
-                            title={c.name}
-                            className="h-2.5 w-2.5 rounded-full border border-border"
-                            style={{ backgroundColor: c.hex }}
-                          />
-                        ))}
+                    <div className="mt-4 space-y-3 border-t border-border/60 pt-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-sm font-medium text-foreground">
+                          ${(item.price || 0).toFixed(0)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {(item.colors || []).slice(0, 3).map((c) => (
+                            <span
+                              key={c.name}
+                              title={c.name}
+                              className="h-2.5 w-2.5 rounded-full border border-border"
+                              style={{ backgroundColor: c.hex }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openTryOnAnywhere(item)}
+                          className="flex items-center justify-center gap-1.5 rounded-lg border border-accent bg-accent py-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent-foreground transition-opacity hover:opacity-90"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>Try On</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addToCart({
+                              productId: item.id,
+                              size: item.sizes?.[1] || "M",
+                              colorName: item.colors?.[0]?.name || "Atelier Default",
+                            })
+                          }
+                          className="flex items-center justify-center gap-1.5 rounded-lg border border-primary bg-primary py-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-primary-foreground transition-colors hover:bg-transparent hover:text-foreground"
+                        >
+                          <ShoppingBag className="h-3 w-3" />
+                          <span>Add Bag</span>
+                        </button>
                       </div>
                     </div>
                   </div>

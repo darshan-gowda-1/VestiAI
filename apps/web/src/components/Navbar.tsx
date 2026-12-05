@@ -73,8 +73,8 @@ export function Navbar() {
           <span className="font-serif text-2xl font-semibold tracking-tight text-foreground">
             Vesti<span className="text-accent">AI</span>
           </span>
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground sm:inline">
-            Noir Atelier
+          <span className="hidden font-mono text-[10px] uppercase tracking-[0.22em] text-secondary sm:inline">
+            Obsidian Atelier
           </span>
         </Link>
 
@@ -102,9 +102,9 @@ export function Navbar() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="Toggle Obsidian Noir / Warm Ivory theme"
-            title={theme === "dark" ? "Switch to Warm Ivory theme" : "Switch to Obsidian Noir theme"}
-            className="flex h-8 w-8 items-center justify-center border border-border bg-card text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+            aria-label="Toggle Obsidian Atelier / Dark mode"
+            title={theme === "light" ? "Switch to Obsidian Dark mode" : "Switch to Warm Ivory Atelier"}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-accent hover:text-foreground"
           >
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> : <Moon className="h-3.5 w-3.5" strokeWidth={1.5} />}
           </button>
@@ -113,11 +113,11 @@ export function Navbar() {
           <Link
             href="/wishlist"
             aria-label="Saved Wishlist"
-            className="relative flex h-8 w-8 items-center justify-center border border-border bg-card text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-accent hover:text-foreground"
           >
             <Heart className="h-3.5 w-3.5" strokeWidth={1.5} />
             {wishlistIds.size > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center bg-accent px-1 font-mono text-[9px] font-bold text-accent-foreground">
+              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-bold text-accent-foreground">
                 {wishlistIds.size}
               </span>
             )}
@@ -128,11 +128,11 @@ export function Navbar() {
             type="button"
             onClick={() => setCartOpen(true)}
             aria-label="Open Shopping Bag"
-            className="relative flex h-8 items-center gap-1.5 border border-border bg-card px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground transition-colors hover:border-accent"
+            className="relative flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground transition-colors hover:border-accent"
           >
             <ShoppingBag className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
             <span>Bag</span>
-            <span className="bg-accent px-1.5 py-0.5 text-[9px] font-bold text-accent-foreground">
+            <span className="rounded bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground">
               {cart.item_count}
             </span>
           </button>
@@ -166,7 +166,7 @@ export function Navbar() {
 
           <Link
             href="/studio"
-            className="inline-flex items-center gap-1.5 border border-accent bg-accent px-4 py-2 text-[11px] font-medium uppercase tracking-[0.14em] text-accent-foreground transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary px-4 py-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary-foreground transition-all duration-300 hover:bg-accent hover:border-accent hover:text-accent-foreground"
           >
             <span>Studio</span>
             <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />

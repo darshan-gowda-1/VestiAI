@@ -235,7 +235,7 @@ export default function CheckoutPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full border border-accent bg-accent py-4 font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="w-full rounded-lg border border-primary bg-primary py-4 font-mono text-xs font-medium uppercase tracking-[0.18em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent hover:text-accent-foreground disabled:opacity-50"
               >
                 {submitting ? "Confirming Atelier Order..." : `Complete Simulated Order · $${totalUsd.toFixed(2)}`}
               </button>

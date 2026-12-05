@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-export type AtelierTheme = "dark" | "light";
+export type AtelierTheme = "light" | "dark";
 
 interface ThemeContextValue {
   theme: AtelierTheme;
@@ -11,17 +11,17 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "dark",
+  theme: "light",
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<AtelierTheme>("dark");
+  const [theme, setThemeState] = useState<AtelierTheme>("light");
 
   useEffect(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem("vestiai_theme") : null;
-    const initial: AtelierTheme = stored === "light" ? "light" : "dark";
+    const stored = typeof window !== "undefined" ? localStorage.getItem("vestiai_obsidian_atelier_theme") : null;
+    const initial: AtelierTheme = stored === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", initial);
     Promise.resolve().then(() => setThemeState(initial));
   }, []);
@@ -29,13 +29,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = (next: AtelierTheme) => {
     setThemeState(next);
     if (typeof window !== "undefined") {
-      localStorage.setItem("vestiai_theme", next);
+      localStorage.setItem("vestiai_obsidian_atelier_theme", next);
       document.documentElement.setAttribute("data-theme", next);
     }
   };
 
   const toggleTheme = () => {
-    setTheme(theme === "dark" ? "light" : "dark");
+    setTheme(theme === "light" ? "dark" : "light");
   };
 
   return (
