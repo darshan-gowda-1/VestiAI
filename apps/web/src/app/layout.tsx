@@ -1,31 +1,21 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-
-const cormorant = Cormorant_Garamond({
-  variable: "--font-serif",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-});
-
-const jakarta = Plus_Jakarta_Sans({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
-});
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { StoreProvider } from "@/components/StoreProvider";
+import { CartDrawer } from "@/components/CartDrawer";
+import { TryOnAnywhereModal } from "@/components/TryOnAnywhereModal";
 
 export const metadata: Metadata = {
-  title: "VestiAI — Digital Fitting Atelier",
+  title: "VestiAI — Luxury AI Fashion Commerce & Try-On-Anywhere Atelier",
   description:
-    "Editorial still-image virtual try-on powered by franciszzj/Leffa. Preview garments with natural drape, lighting, and identity preservation.",
-  keywords: ["virtual try-on", "fashion atelier", "AI fitting room", "editorial commerce"],
+    "Obsidian Noir fashion storefront with Try On Anywhere, Three.js 3D showcase, franciszzj/Leffa diffusion synthesis, and Image-to-Live-Video runway transitions.",
+  keywords: [
+    "virtual try-on",
+    "AI fashion e-commerce",
+    "Leffa",
+    "image to video fashion",
+    "Three.js 3D clothing",
+  ],
 };
 
 export default function RootLayout({
@@ -36,10 +26,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorant.variable} ${jakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      data-theme="dark"
+      className="h-full antialiased"
     >
       <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-accent selection:text-accent-foreground">
-        {children}
+        <ThemeProvider>
+          <StoreProvider>
+            {children}
+            <CartDrawer />
+            <TryOnAnywhereModal />
+          </StoreProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

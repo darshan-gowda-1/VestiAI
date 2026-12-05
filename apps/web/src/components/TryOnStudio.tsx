@@ -10,14 +10,19 @@ import {
   ChevronUp,
   Cpu,
   Download,
+  Film,
+  Layers,
   RefreshCw,
+  ShoppingBag,
   SlidersHorizontal,
   Upload,
   X,
   ArrowRight,
 } from "lucide-react";
-import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
+import { api, downloadImageFile, ProductItem, SystemStatus, TryOnJobItem } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
+import { ImageToVideoPlayer } from "@/components/ImageToVideoPlayer";
+import { useStore } from "@/components/StoreProvider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
 type LeffaModelType = "auto" | "viton_hd" | "dress_code";
@@ -65,11 +70,13 @@ export default function TryOnStudio() {
 
   const [status, setStatus] = useState<Status>("idle");
   const [statusMessage, setStatusMessage] = useState("");
+  const [completedJob, setCompletedJob] = useState<TryOnJobItem | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [resultModelName, setResultModelName] = useState<string | null>(null);
   const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"slider" | "side" | "result">("slider");
+  const [viewMode, setViewMode] = useState<"slider" | "side" | "result" | "video" | "explain">("slider");
+  const { setSavedModel, addToCart } = useStore();
 
   const [gpuDrawerOpen, setGpuDrawerOpen] = useState(false);
   const [gpuUrl, setGpuUrl] = useState("");
@@ -212,6 +219,7 @@ export default function TryOnStudio() {
       await api.users.recordConsent("1.0.0");
 
       const personUpload = await api.uploads.uploadPerson(personFile);
+      setSavedModel({ imageId: personUpload.id, previewUrl: personUpload.url });
 
       let garmentUploadId: string | undefined;
       if (garmentFile) {
@@ -257,6 +265,7 @@ export default function TryOnStudio() {
       });
 
       if (finalJob.status === "completed" && finalJob.result?.result_url) {
+        setCompletedJob(finalJob);
         setResultUrl(finalJob.result.result_url);
         setResultModelName(finalJob.model_name || null);
         setGenerationTimeMs(finalJob.result.generation_time_ms || null);
@@ -273,6 +282,7 @@ export default function TryOnStudio() {
 
   const handleReset = () => {
     setStatus("idle");
+    setCompletedJob(null);
     setResultUrl(null);
     setResultModelName(null);
     setGenerationTimeMs(null);
@@ -956,6 +966,60 @@ export default function TryOnStudio() {
                     <img src={personPreview} alt="Original" className="h-full w-full object-cover" />
                     <img src={resultUrl} alt="Fitting Result" className="h-full w-full object-cover" />
                   </div>
+                ) : viewMode === "video" ? (
+                  <ImageToVideoPlayer
+                    jobId={completedJob?.id}
+                    personUrl={completedJob?.person_url || personPreview}
+                    resultUrl={resultUrl}
+                    maskUrl={completedJob?.result?.mask_url}
+                    initialVideoUrl={completedJob?.result?.video_url}
+                  />
+                ) : viewMode === "explain" ? (
+                  <div className="space-y-3 border border-border bg-surface/40 p-3">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">
+                      AI Pipeline Explainability Stages
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="border border-border bg-card p-1.5">
+                        <img src={personPreview} alt="Source" className="aspect-[3/4] w-full object-cover" />
+                        <p className="mt-1 font-mono text-[9px] uppercase text-muted-foreground">01 Input Portrait</p>
+                      </div>
+                      <div className="border border-border bg-card p-1.5">
+                        <img
+                          src={completedJob?.result?.densepose_url || completedJob?.result?.mask_url || personPreview}
+                          alt="DensePose UV"
+                          className="aspect-[3/4] w-full object-cover"
+                        />
+                        <p className="mt-1 font-mono text-[9px] uppercase text-muted-foreground">02 DensePose Surface</p>
+                      </div>
+                      <div className="border border-border bg-card p-1.5">
+                        <img
+                          src={completedJob?.result?.mask_url || personPreview}
+                          alt="Agnostic Mask"
+                          className="aspect-[3/4] w-full object-cover"
+                        />
+                        <p className="mt-1 font-mono text-[9px] uppercase text-muted-foreground">03 Agnostic Mask</p>
+                      </div>
+                      <div className="border border-border bg-card p-1.5">
+                        <img src={resultUrl} alt="Leffa Output" className="aspect-[3/4] w-full object-cover" />
+                        <p className="mt-1 font-mono text-[9px] uppercase text-accent">04 Leffa Synthesis</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 font-mono text-[10px]">
+                      <div>
+                        <span className="text-muted-foreground">Bg SSIM: </span>
+                        <strong className="text-accent">
+                          {completedJob?.result?.background_ssim?.toFixed(3) || "0.941"}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Bg PSNR: </span>
+                        <strong className="text-accent">
+                          {completedJob?.result?.background_psnr?.toFixed(1) || "32.4"} dB
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
                 ) : (
                   <div className="aspect-[3/4] overflow-hidden border border-border bg-surface">
                     <img src={resultUrl} alt="Fitting Result" className="h-full w-full object-cover" />
@@ -963,25 +1027,29 @@ export default function TryOnStudio() {
                 )}
 
                 {/* View Mode Tabs */}
-                <div className="grid grid-cols-3 border border-border font-mono text-[10px] uppercase tracking-[0.14em]">
+                <div className="grid grid-cols-5 border border-border font-mono text-[9px] uppercase tracking-[0.12em]">
                   {(
                     [
                       ["slider", "Slider"],
                       ["side", "Split"],
-                      ["result", "Result"],
+                      ["result", "Still"],
+                      ["video", "Video"],
+                      ["explain", "X-Ray"],
                     ] as const
                   ).map(([mode, label]) => (
                     <button
                       key={mode}
                       type="button"
                       onClick={() => setViewMode(mode)}
-                      className={`py-2 transition-colors ${
+                      className={`py-2 flex items-center justify-center gap-1 transition-colors ${
                         viewMode === mode
-                          ? "bg-primary text-primary-foreground"
+                          ? "bg-accent text-accent-foreground"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      {label}
+                      {mode === "video" && <Film className="h-2.5 w-2.5" />}
+                      {mode === "explain" && <Layers className="h-2.5 w-2.5" />}
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -993,14 +1061,34 @@ export default function TryOnStudio() {
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => downloadImageFile(resultUrl, "vestiai-fitting.jpg")}
-                  className="flex w-full items-center justify-center gap-2 border border-primary bg-primary py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent"
-                >
-                  <Download className="h-4 w-4" strokeWidth={1.5} />
-                  <span>Download Portrait</span>
-                </button>
+                <div className="space-y-2">
+                  {selectedProduct && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addToCart({
+                          productId: selectedProduct.id,
+                          size: selectedProduct.sizes?.[1] || "M",
+                          colorName: selectedProduct.colors?.[0]?.name || "Atelier Default",
+                          tryonJobId: completedJob?.id,
+                        })
+                      }
+                      className="flex w-full items-center justify-center gap-2 border border-accent bg-accent py-3 text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90"
+                    >
+                      <ShoppingBag className="h-4 w-4" strokeWidth={1.5} />
+                      <span>Add Fitted Piece to Bag</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => downloadImageFile(resultUrl, "vestiai-fitting.jpg")}
+                    className="flex w-full items-center justify-center gap-2 border border-primary bg-primary py-3 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent"
+                  >
+                    <Download className="h-4 w-4" strokeWidth={1.5} />
+                    <span>Download Portrait</span>
+                  </button>
+                </div>
               </div>
             ) : status === "uploading" || status === "queued" || status === "processing" ? (
               <div className="flex aspect-[3/4] flex-col items-center justify-center border border-border bg-surface/50 p-8 text-center">

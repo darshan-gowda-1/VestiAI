@@ -155,3 +155,112 @@ def test_full_tryon_pipeline_with_mask_and_ownership(monkeypatch):
         # 9. Clean up job
         del_res = client.delete(f"/api/v1/tryons/{job_id}", headers=headers_a)
         assert del_res.status_code == 204
+
+
+def test_ecommerce_video_explainability_and_analytics_e2e():
+    """Verify full storefront (catalogue, reviews, wishlist, cart, checkout), explainability, /animate, and /analytics."""
+    with TestClient(app) as client:
+        guest = client.post("/api/v1/auth/guest")
+        assert guest.status_code == 200
+        headers = {"Authorization": f"Bearer {guest.json()['access_token']}"}
+
+        # 1. Enriched 6-category catalogue
+        prods_res = client.get("/api/v1/products?sort=price_desc")
+        assert prods_res.status_code == 200
+        prods = prods_res.json()
+        assert len(prods) >= 12
+        first = prods[0]
+        assert len(first["sizes"]) >= 3
+        assert len(first["colors"]) >= 1
+
+        # 2. Product detail + review submission
+        detail_res = client.get(f"/api/v1/products/{first['id']}")
+        assert detail_res.status_code == 200
+        rev_res = client.post(
+            f"/api/v1/products/{first['id']}/reviews",
+            headers=headers,
+            json={"rating": 5, "fit_feedback": "True to Size", "comment": "Impressive drape and fabric."},
+        )
+        assert rev_res.status_code == 201
+
+        # 3. Wishlist toggle
+        wish_res = client.post("/api/v1/wishlist/toggle", headers=headers, json={"product_id": first["id"]})
+        assert wish_res.status_code == 200
+        assert wish_res.json()["in_wishlist"] is True
+        assert len(client.get("/api/v1/wishlist", headers=headers).json()) >= 1
+
+        # 4. Run Try-On -> verify explainability artifacts + SSIM/PSNR + /animate fallback
+        p_up = client.post(
+            "/api/v1/uploads/person",
+            headers=headers,
+            files={"file": ("model.jpg", _make_test_image((150, 120, 100)), "image/jpeg")},
+        )
+        assert p_up.status_code == 201
+        job_res = client.post(
+            "/api/v1/tryons",
+            headers=headers,
+            json={
+                "person_image_id": p_up.json()["id"],
+                "product_id": first["id"],
+                "category": first["category_slug"] or "jacket",
+                "resolution": "720p",
+            },
+        )
+        assert job_res.status_code == 201
+        job_id = job_res.json()["id"]
+
+        done_job = None
+        for _ in range(25):
+            r = client.get(f"/api/v1/tryons/{job_id}", headers=headers)
+            if r.json()["status"] == "completed":
+                done_job = r.json()
+                break
+        assert done_job is not None
+        assert done_job["result"]["mask_url"] is not None
+        assert done_job["result"]["densepose_url"] is not None
+        assert done_job["result"]["background_ssim"] is not None
+        assert done_job["result"]["background_psnr"] is not None
+
+        anim_res = client.post(f"/api/v1/tryons/{job_id}/animate", headers=headers, json={"motion_style": "runway"})
+        assert anim_res.status_code == 200
+        assert anim_res.json()["mode"] in ("gpu_video", "browser_3d_motion")
+
+        # 5. Add fitted item to bag -> promo checkout -> order history
+        cart_res = client.post(
+            "/api/v1/cart",
+            headers=headers,
+            json={
+                "product_id": first["id"],
+                "size": "M",
+                "color_name": first["colors"][0]["name"],
+                "quantity": 1,
+                "tryon_job_id": job_id,
+            },
+        )
+        assert cart_res.status_code == 201
+        assert cart_res.json()["item_count"] >= 1
+
+        order_res = client.post(
+            "/api/v1/orders",
+            headers=headers,
+            json={
+                "shipping_name": "Prof Evaluator",
+                "shipping_email": "prof@university.edu",
+                "shipping_address": "100 Campus Way",
+                "shipping_city": "Boston",
+                "shipping_country": "United States",
+                "promo_code": "ATELIER20",
+                "payment_last4": "4242",
+            },
+        )
+        assert order_res.status_code == 201
+        assert order_res.json()["discount_usd"] > 0
+        assert len(client.get("/api/v1/orders", headers=headers).json()) >= 1
+
+        # 6. Analytics Lab reflects try-on, conversion, SSIM, and revenue
+        ana_res = client.get("/api/v1/analytics/overview")
+        assert ana_res.status_code == 200
+        ana = ana_res.json()
+        assert ana["total_jobs"] >= 1
+        assert ana["total_orders"] >= 1
+        assert ana["tryon_to_cart_rate"] > 0

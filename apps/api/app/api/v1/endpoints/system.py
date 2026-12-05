@@ -103,6 +103,10 @@ async def serve_local_storage(storage_key: str):
         media_type = "image/png"
     elif storage_key.endswith(".webp"):
         media_type = "image/webp"
+    elif storage_key.endswith(".mp4"):
+        media_type = "video/mp4"
+    elif storage_key.endswith(".webm"):
+        media_type = "video/webm"
 
     return Response(content=data, media_type=media_type)
 

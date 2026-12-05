@@ -1,5 +1,5 @@
 /**
- * VestiAI Frontend API Client
+ * VestiAI Frontend API Client — Full E-Commerce, Leffa Try-On, Hybrid I2V & Research Telemetry
  */
 
 const API_BASE_URL =
@@ -14,16 +14,61 @@ export interface UserProfile {
   created_at: string;
 }
 
+export interface ProductColorOption {
+  name: string;
+  hex: string;
+}
+
+export interface ProductReviewItem {
+  id: string;
+  product_id: string;
+  author_name: string;
+  rating: number;
+  fit_feedback: string;
+  comment: string;
+  verified_tryon: boolean;
+  created_at: string;
+}
+
 export interface ProductItem {
   id: string;
   name: string;
+  slug?: string;
+  brand?: string;
   description?: string;
+  material?: string;
+  fit_type?: string;
+  care_instructions?: string;
+  sizes?: string[];
+  colors?: ProductColorOption[];
+  stock_count?: number;
+  rating_avg?: number;
+  review_count?: number;
+  is_featured?: boolean;
   category_id?: string;
   category_slug?: string;
   category_name?: string;
   price?: number;
   status: string;
   images: { id: string; storage_key: string; is_primary: boolean; url?: string }[];
+  reviews?: ProductReviewItem[];
+}
+
+export interface TryOnResultDetail {
+  id: string;
+  result_storage_key: string;
+  result_url?: string;
+  densepose_url?: string;
+  mask_url?: string;
+  video_url?: string;
+  video_provider?: string;
+  video_generation_time_ms?: number;
+  background_ssim?: number;
+  background_psnr?: number;
+  leffa_model_variant?: string;
+  inference_breakdown?: Record<string, number>;
+  generation_time_ms?: number;
+  created_at: string;
 }
 
 export interface TryOnJobItem {
@@ -37,19 +82,103 @@ export interface TryOnJobItem {
   provider: string;
   model_name: string;
   resolution: string;
+  converted_to_cart?: boolean;
   queued_at: string;
   started_at?: string;
   completed_at?: string;
   error_message?: string;
   person_url?: string;
   garment_url?: string;
-  result?: {
+  result?: TryOnResultDetail;
+}
+
+export interface CartLineItem {
+  id: string;
+  product_id: string;
+  product_name: string;
+  product_slug?: string;
+  category_slug?: string;
+  unit_price_usd: number;
+  line_total_usd: number;
+  image_url?: string;
+  size: string;
+  color_name: string;
+  quantity: number;
+  tryon_job_id?: string;
+  tryon_result_url?: string;
+}
+
+export interface CartSummary {
+  items: CartLineItem[];
+  item_count: number;
+  subtotal_usd: number;
+}
+
+export interface OrderItemLine {
+  id: string;
+  product_id?: string;
+  product_name: string;
+  product_image_url?: string;
+  unit_price_usd: number;
+  size: string;
+  color_name: string;
+  quantity: number;
+  tryon_job_id?: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  order_number: string;
+  status: string;
+  subtotal_usd: number;
+  discount_usd: number;
+  shipping_usd: number;
+  total_usd: number;
+  promo_code?: string;
+  shipping_name: string;
+  shipping_email: string;
+  shipping_address: string;
+  shipping_city: string;
+  shipping_country: string;
+  payment_last4: string;
+  items: OrderItemLine[];
+  created_at: string;
+}
+
+export interface AnimateResponse {
+  mode: "gpu_video" | "browser_3d_motion";
+  video_url?: string;
+  video_provider?: string;
+  generation_time_ms?: number;
+  motion_style?: string;
+  detail?: string;
+}
+
+export interface ResearchAnalyticsOverview {
+  pipeline_architecture: string;
+  catalogue_count: number;
+  total_jobs: number;
+  completed_jobs: number;
+  failed_jobs: number;
+  video_clips_generated: number;
+  tryon_to_cart_rate: number;
+  total_orders: number;
+  total_revenue_usd: number;
+  avg_ssim: number;
+  avg_psnr: number;
+  avg_generation_ms: number;
+  variant_distribution: Record<string, number>;
+  category_distribution: Record<string, number>;
+  avg_stage_latency_ms: Record<string, number>;
+  recent_runs: {
     id: string;
-    result_storage_key: string;
-    result_url?: string;
+    variant: string;
+    ssim?: number;
+    psnr?: number;
     generation_time_ms?: number;
+    has_video: boolean;
     created_at: string;
-  };
+  }[];
 }
 
 export interface SystemStatus {
@@ -144,7 +273,6 @@ class ApiClient {
         // fallback
       }
       if (res.status === 401 && typeof window !== "undefined") {
-        // Clear stale/invalid token if unauthorized
         this.setToken(null);
       }
       throw new Error(errorMessage);
@@ -212,10 +340,17 @@ class ApiClient {
   };
 
   products = {
-    list: (category?: string, search?: string) => {
+    list: (
+      category?: string,
+      search?: string,
+      opts?: { fitType?: string; maxPrice?: number; sort?: string }
+    ) => {
       const params = new URLSearchParams();
       if (category && category !== "all") params.append("category_slug", category);
       if (search) params.append("search", search);
+      if (opts?.fitType && opts.fitType !== "all") params.append("fit_type", opts.fitType);
+      if (opts?.maxPrice !== undefined) params.append("max_price", String(opts.maxPrice));
+      if (opts?.sort) params.append("sort", opts.sort);
       const query = params.toString() ? `?${params.toString()}` : "";
       return this.request<ProductItem[]>(`/products${query}`);
     },
@@ -226,6 +361,68 @@ class ApiClient {
       this.request<{ id: string; name: string; slug: string; description?: string }[]>(
         "/products/categories"
       ),
+
+    addReview: (
+      productId: string,
+      data: { author_name?: string; rating: number; fit_feedback: string; comment: string }
+    ) =>
+      this.request<ProductReviewItem>(`/products/${productId}/reviews`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+  };
+
+  cart = {
+    get: () => this.request<CartSummary>("/cart"),
+    add: (data: {
+      product_id: string;
+      size: string;
+      color_name: string;
+      quantity?: number;
+      tryon_job_id?: string;
+    }) =>
+      this.request<CartSummary>("/cart", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateQuantity: (itemId: string, quantity: number) =>
+      this.request<CartSummary>(`/cart/${itemId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ quantity }),
+      }),
+    remove: (itemId: string) =>
+      this.request<CartSummary>(`/cart/${itemId}`, { method: "DELETE" }),
+    clear: () => this.request<CartSummary>("/cart", { method: "DELETE" }),
+  };
+
+  wishlist = {
+    list: () => this.request<ProductItem[]>("/wishlist"),
+    toggle: (productId: string) =>
+      this.request<{ product_id: string; in_wishlist: boolean }>("/wishlist/toggle", {
+        method: "POST",
+        body: JSON.stringify({ product_id: productId }),
+      }),
+  };
+
+  orders = {
+    create: (data: {
+      shipping_name: string;
+      shipping_email: string;
+      shipping_address: string;
+      shipping_city: string;
+      shipping_country: string;
+      promo_code?: string;
+      payment_last4?: string;
+    }) =>
+      this.request<OrderRecord>("/orders", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    list: () => this.request<OrderRecord[]>("/orders"),
+  };
+
+  analytics = {
+    overview: () => this.request<ResearchAnalyticsOverview>("/analytics/overview"),
   };
 
   uploads = {
@@ -284,6 +481,15 @@ class ApiClient {
         body: JSON.stringify(data),
       }),
 
+    animate: (
+      jobId: string,
+      data?: { motion_style?: "runway" | "orbit" | "breeze" | "morph"; num_frames?: number; fps?: number }
+    ) =>
+      this.request<AnimateResponse>(`/tryons/${jobId}/animate`, {
+        method: "POST",
+        body: JSON.stringify(data || {}),
+      }),
+
     get: (id: string) => this.request<TryOnJobItem>(`/tryons/${id}`),
 
     list: (limit = 20, offset = 0) =>
@@ -314,7 +520,7 @@ class ApiClient {
 
 export const api = new ApiClient();
 
-/** Download an image (even cross-origin from :8000) via blob URL without navigating away. */
+/** Download an image or video (even cross-origin from :8000) via blob URL without navigating away. */
 export async function downloadImageFile(url: string, filename: string): Promise<void> {
   try {
     const res = await fetch(url);

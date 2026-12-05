@@ -1,6 +1,28 @@
 @import "tailwindcss";
 
-:root {
+/* ── Obsidian Noir & Champagne Gold (Default Luxury Theme) ─────────────── */
+:root,
+[data-theme="dark"] {
+  --font-serif: "Cormorant Garamond", "Didot", "Georgia", "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+  --background: #09090B;
+  --foreground: #F5F2EB;
+  --surface: #121216;
+  --card: #16161B;
+  --card-foreground: #F5F2EB;
+  --muted: #1E1E24;
+  --muted-foreground: #9D968A;
+  --accent: #D4AF75;
+  --accent-foreground: #09090B;
+  --primary: #F5F2EB;
+  --primary-foreground: #09090B;
+  --border: #27272E;
+  --destructive: #E06C6C;
+}
+
+/* ── Warm Atelier Ivory Light Theme Toggle ─────────────────────────────── */
+[data-theme="light"] {
   --background: #FAF8F5;
   --foreground: #171614;
   --surface: #F2EDE4;
@@ -35,30 +57,51 @@
   --font-mono: var(--font-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0F0E0D;
-    --foreground: #F4F1EA;
-    --surface: #181715;
-    --card: #141312;
-    --card-foreground: #F4F1EA;
-    --muted: #211F1D;
-    --muted-foreground: #9D968B;
-    --accent: #B8846B;
-    --accent-foreground: #0F0E0D;
-    --primary: #F4F1EA;
-    --primary-foreground: #0F0E0D;
-    --border: #282522;
-    --destructive: #D46A6A;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
+  transition: background-color 0.28s ease, color 0.28s ease;
 }
 
 html {
   scroll-behavior: smooth;
+}
+
+/* ── 3D Perspective & Luxury Card Sheen ─────────────────────────────────── */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+@keyframes champagne-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.animate-champagne-sweep {
+  animation: champagne-sweep 3.2s ease-in-out infinite;
+}
+
+@keyframes scanline-glide {
+  0% {
+    top: 4%;
+  }
+  50% {
+    top: 94%;
+  }
+  100% {
+    top: 4%;
+  }
+}
+
+.animate-scanline {
+  animation: scanline-glide 2.8s ease-in-out infinite;
 }

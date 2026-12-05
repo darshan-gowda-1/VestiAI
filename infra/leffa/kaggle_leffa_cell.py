@@ -1,5 +1,5 @@
 """
-VestiAI Single-Cell Kaggle & Google Colab Launcher — franciszzj/Leffa
+VestiAI Single-Cell Kaggle & Google Colab Launcher — franciszzj/Leffa + Optional SVD-XT I2V
 Runs official Leffa Virtual Try-On (VITON-HD + DressCode, DensePose,
 HumanParsing + OpenPose agnostic masking) inside an isolated Python
 subprocess over a Cloudflare Tunnel.
@@ -10,9 +10,11 @@ HOW TO USE (Kaggle or Google Colab):
 2. Paste THIS ENTIRE FILE into a single code cell and Run.
 3. Paste the printed Tunnel URL & Worker Token into VestiAI Studio -> Connect GPU.
 """
+import base64
 import gc
 import hmac
 import importlib
+import json
 import linecache
 import os
 import re
@@ -120,6 +122,7 @@ def _launch_worker() -> None:
     if leffa_repo_dir not in sys.path:
         sys.path.insert(0, leffa_repo_dir)
 
+    import cv2
     import numpy as np
     import torch
     import uvicorn
@@ -206,7 +209,9 @@ def _launch_worker() -> None:
         left = (768 - new_w) // 2
         return left, top, left + new_w, top + new_h
 
-    app = FastAPI(title="VestiAI Leffa GPU Worker", version="3.0.0")
+    enable_svd_video = os.environ.get("ENABLE_SVD_VIDEO", "false").lower() in ("1", "true", "yes")
+    svd_model_id = os.environ.get("SVD_MODEL_ID", "stabilityai/stable-video-diffusion-img2vid-xt")
+    app = FastAPI(title="VestiAI Leffa GPU Worker", version="4.0.0")
     gpu_lock = threading.Lock()
     state: dict[str, Any] = {
         "densepose": None,
@@ -214,10 +219,19 @@ def _launch_worker() -> None:
         "openpose": None,
         "model_type": None,
         "inference": None,
+        "svd_pipe": None,
     }
     jobs: dict[str, dict[str, Any]] = {}
 
+    def encode_thumb_b64(img: Image.Image, crop_box: tuple[int, int, int, int]) -> str:
+        cropped = img.crop(crop_box).convert("RGB")
+        cropped.thumbnail((384, 384), Image.Resampling.BILINEAR)
+        buf = BytesIO()
+        cropped.save(buf, format="PNG", optimize=True)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
     def get_inference(model_type: str):
+        state["svd_pipe"] = None
         ckpts = ensure_checkpoints()
         if state["densepose"] is None:
             print("Loading DensePose, HumanParsing & OpenPose preprocessors...", flush=True)
@@ -265,7 +279,7 @@ def _launch_worker() -> None:
         steps: int,
         scale: float,
         seed: int,
-    ) -> tuple[bytes, int, str]:
+    ) -> tuple[bytes, int, str, str, dict[str, float], str, str]:
         p_open = Image.open(BytesIO(person_bytes))
         raw_p = (ImageOps.exif_transpose(p_open) or p_open).convert("RGB")
         g_open = Image.open(BytesIO(garment_bytes))
@@ -295,6 +309,7 @@ def _launch_worker() -> None:
                 ref_image = raw_g
             ref_image = resize_and_center(ref_image, 768, 1024).convert("RGB")
 
+            t_parse = time.monotonic()
             if raw_m is not None:
                 m_scaled = raw_m.resize(raw_p.size, Image.Resampling.NEAREST)
                 mask = resize_and_center(m_scaled.convert("RGB"), 768, 1024).convert("L")
@@ -306,7 +321,9 @@ def _launch_worker() -> None:
                 else:
                     mask = get_agnostic_mask_hd(model_parse, keypoints, vt_garment_type)
                 mask = mask.resize((768, 1024))
+            parsing_ms = round((time.monotonic() - t_parse) * 1000, 1)
 
+            t_dp = time.monotonic()
             src_arr = np.array(src_image)
             try:
                 if model_type == "dress_code":
@@ -317,7 +334,9 @@ def _launch_worker() -> None:
                 densepose = Image.fromarray(seg_arr)
             except Exception:
                 densepose = Image.fromarray(np.zeros_like(src_arr))
+            densepose_ms = round((time.monotonic() - t_dp) * 1000, 1)
 
+            t_diff = time.monotonic()
             transform = LeffaTransform()
             data = transform(
                 {
@@ -336,19 +355,22 @@ def _launch_worker() -> None:
                 repaint=bool(repaint),
             )
             gen_image = output["generated_image"][0]
+            diffusion_ms = round((time.monotonic() - t_diff) * 1000, 1)
             clear_cuda()
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         if np.asarray(gen_image).max() < 2:
             raise RuntimeError("Leffa VAE produced an empty image.")
 
-        restored = gen_image.crop(center_crop_box(raw_p.width, raw_p.height)).resize(
-            raw_p.size, Image.Resampling.LANCZOS
-        )
+        crop_box = center_crop_box(raw_p.width, raw_p.height)
+        restored = gen_image.crop(crop_box).resize(raw_p.size, Image.Resampling.LANCZOS)
         restored.thumbnail((720, 720) if resolution == "480p" else (1536, 1536), Image.Resampling.LANCZOS)
         buf = BytesIO()
         restored.save(buf, format="JPEG", quality=95, subsampling=0)
-        return buf.getvalue(), elapsed_ms, f"franciszzj-leffa-{model_type}"
+        dp_b64 = encode_thumb_b64(densepose, crop_box)
+        mask_b64 = encode_thumb_b64(mask.convert("RGB"), crop_box)
+        breakdown = {"densepose_ms": densepose_ms, "parsing_ms": parsing_ms, "diffusion_ms": diffusion_ms}
+        return buf.getvalue(), elapsed_ms, f"franciszzj-leffa-{model_type}", model_type, breakdown, dp_b64, mask_b64
 
     @app.get("/health")
     def health(x_worker_token: str = Header(default="")):
@@ -358,6 +380,7 @@ def _launch_worker() -> None:
             "service": "vestiai-leffa-worker",
             "engine": "franciszzj-leffa",
             "model": "franciszzj-leffa",
+            "video_i2v_enabled": enable_svd_video,
             "device": "cuda",
             "gpu_name": torch.cuda.get_device_name(0),
             "vram_gb": round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2),
@@ -380,7 +403,7 @@ def _launch_worker() -> None:
     ):
         try:
             m_bytes = mask_image.file.read() if mask_image is not None else None
-            jpeg_bytes, elapsed_ms, model_name = execute_tryon(
+            jpeg_bytes, elapsed_ms, model_name, variant, breakdown, dp_b64, mask_b64 = execute_tryon(
                 person_image.file.read(),
                 garment_image.file.read(),
                 m_bytes,
@@ -399,7 +422,14 @@ def _launch_worker() -> None:
         return Response(
             content=jpeg_bytes,
             media_type="image/jpeg",
-            headers={"X-Model-Name": model_name, "X-Generation-Ms": str(elapsed_ms)},
+            headers={
+                "X-Model-Name": model_name,
+                "X-Generation-Ms": str(elapsed_ms),
+                "X-Leffa-Variant": variant,
+                "X-Inference-Breakdown": json.dumps(breakdown),
+                "X-DensePose-B64": dp_b64,
+                "X-Mask-B64": mask_b64,
+            },
         )
 
     @app.post("/tryon/async", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(verify_token)])
@@ -428,7 +458,7 @@ def _launch_worker() -> None:
 
         def _bg():
             try:
-                jpeg_bytes, elapsed_ms, model_name = execute_tryon(
+                jpeg_bytes, elapsed_ms, model_name, variant, breakdown, dp_b64, mask_b64 = execute_tryon(
                     p_bytes,
                     g_bytes,
                     m_bytes,
@@ -447,6 +477,10 @@ def _launch_worker() -> None:
                     "data": jpeg_bytes,
                     "elapsed_ms": elapsed_ms,
                     "model_name": model_name,
+                    "variant": variant,
+                    "breakdown": breakdown,
+                    "dp_b64": dp_b64,
+                    "mask_b64": mask_b64,
                 }
             except Exception as exc:
                 jobs[job_id] = {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
@@ -469,7 +503,61 @@ def _launch_worker() -> None:
             headers={
                 "X-Model-Name": str(job.get("model_name") or "franciszzj-leffa"),
                 "X-Generation-Ms": str(job.get("elapsed_ms") or 0),
+                "X-Leffa-Variant": str(job.get("variant") or "viton_hd"),
+                "X-Inference-Breakdown": json.dumps(job.get("breakdown") or {}),
+                "X-DensePose-B64": str(job.get("dp_b64") or ""),
+                "X-Mask-B64": str(job.get("mask_b64") or ""),
             },
+        )
+
+    @app.post("/animate", dependencies=[Depends(verify_token)])
+    def animate_result(
+        image: UploadFile = File(...),
+        motion_style: str = Form("runway"),
+        num_frames: int = Form(14),
+        fps: int = Form(7),
+        motion_bucket_id: int = Form(96),
+    ):
+        if not enable_svd_video:
+            raise HTTPException(status_code=501, detail="SVD-XT disabled; set ENABLE_SVD_VIDEO=true to enable GPU I2V")
+        from diffusers import StableVideoDiffusionPipeline
+
+        raw = Image.open(BytesIO(image.file.read())).convert("RGB").resize((576, 768), Image.Resampling.LANCZOS)
+        t0 = time.monotonic()
+        with gpu_lock:
+            state["inference"] = None
+            state["model_type"] = None
+            clear_cuda()
+            if state["svd_pipe"] is None:
+                pipe = StableVideoDiffusionPipeline.from_pretrained(svd_model_id, torch_dtype=torch.float16, variant="fp16")
+                pipe.enable_model_cpu_offload()
+                state["svd_pipe"] = pipe
+            frames = state["svd_pipe"](
+                raw,
+                decode_chunk_size=4,
+                num_frames=max(8, min(int(num_frames), 25)),
+                motion_bucket_id=max(10, min(int(motion_bucket_id), 255)),
+                noise_aug_strength=0.02,
+                generator=torch.manual_seed(42),
+            ).frames[0]
+            clear_cuda()
+        tmp_mp4 = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+        tmp_mp4.close()
+        try:
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")  # type: ignore[attr-defined]
+            writer = cv2.VideoWriter(tmp_mp4.name, fourcc, max(4, min(int(fps), 24)), raw.size)
+            for fr in frames:
+                writer.write(cv2.cvtColor(np.array(fr.convert("RGB")), cv2.COLOR_RGB2BGR))
+            writer.release()
+            with open(tmp_mp4.name, "rb") as fh:
+                v_bytes = fh.read()
+        finally:
+            if os.path.exists(tmp_mp4.name):
+                os.unlink(tmp_mp4.name)
+        return Response(
+            content=v_bytes,
+            media_type="video/mp4",
+            headers={"X-Video-Model": svd_model_id, "X-Generation-Ms": str(int((time.monotonic() - t0) * 1000))},
         )
 
     get_inference("viton_hd")

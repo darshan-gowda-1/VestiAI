@@ -3,7 +3,9 @@ VestiAI AI Provider — External franciszzj/Leffa GPU Worker
 Supports Kaggle / Google Colab Leffa worker endpoints (/health, /tryon/async, /tryon/status/{id}).
 """
 import asyncio
+import base64
 import ipaddress
+import json
 import logging
 import re
 import time
@@ -249,6 +251,41 @@ class RemoteGPUProvider(VirtualTryOnProvider):
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
         jpeg_bytes = normalize_to_jpeg(final_res.content)
         model_header = final_res.headers.get("X-Model-Name") or self.model_label
+
+        variant_header = final_res.headers.get("X-Leffa-Variant")
+        if not variant_header:
+            cat_l = (category or "jacket").lower()
+            variant_header = (
+                leffa_model_type
+                if leffa_model_type in ("viton_hd", "dress_code")
+                else ("dress_code" if cat_l in ("dress", "trousers", "skirt") else "viton_hd")
+            )
+
+        breakdown: dict[str, float] | None = None
+        raw_timing = final_res.headers.get("X-Inference-Breakdown")
+        if raw_timing:
+            try:
+                parsed_t = json.loads(raw_timing)
+                if isinstance(parsed_t, dict):
+                    breakdown = {str(k): float(v) for k, v in parsed_t.items()}
+            except (ValueError, TypeError):
+                breakdown = None
+
+        densepose_bytes: Optional[bytes] = None
+        mask_bytes_out: Optional[bytes] = None
+        dp_b64 = final_res.headers.get("X-DensePose-B64")
+        mask_b64 = final_res.headers.get("X-Mask-B64")
+        if dp_b64:
+            try:
+                densepose_bytes = base64.b64decode(dp_b64)
+            except Exception:
+                densepose_bytes = None
+        if mask_b64:
+            try:
+                mask_bytes_out = base64.b64decode(mask_b64)
+            except Exception:
+                mask_bytes_out = None
+
         return TryOnResult(
             image_data=jpeg_bytes,
             provider_name=self.get_provider_name(),
@@ -256,7 +293,55 @@ class RemoteGPUProvider(VirtualTryOnProvider):
             resolution=resolution,
             generation_time_ms=elapsed_ms,
             cost_usd=0.0,
+            densepose_image=densepose_bytes,
+            mask_image=mask_bytes_out,
+            leffa_model_variant=variant_header,
+            inference_breakdown=breakdown,
         )
+
+    async def animate_image(
+        self,
+        image_bytes: bytes,
+        motion_style: str = "runway",
+        num_frames: int = 14,
+        fps: int = 7,
+        motion_bucket_id: int = 96,
+    ) -> Optional[tuple[bytes, str, int]]:
+        """
+        Call optional GPU Image-to-Video endpoint (/animate) on the Kaggle/Colab worker.
+        Returns (video_bytes, provider_label, elapsed_ms) or None if SVD-XT is not loaded/supported.
+        """
+        start_time = time.monotonic()
+        headers: dict[str, str] = {"X-Worker-Token": self.token} if self.token else {}
+        files = {"image": ("tryon_result.jpg", image_bytes, "image/jpeg")}
+        data = {
+            "motion_style": motion_style,
+            "num_frames": str(num_frames),
+            "fps": str(fps),
+            "motion_bucket_id": str(motion_bucket_id),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=360.0, follow_redirects=False) as client:
+                res = await client.post(
+                    f"{self.base_url}/animate",
+                    headers=headers,
+                    files=files,
+                    data=data,
+                )
+            if res.status_code in (404, 501):
+                return None
+            if res.status_code >= 400:
+                logger.warning("Remote /animate failed (%s): %s", res.status_code, getattr(res, "text", "")[:180])
+                return None
+            ct = res.headers.get("content-type", "").lower()
+            if "video/" not in ct or len(res.content) < 512:
+                return None
+            elapsed_ms = int((time.monotonic() - start_time) * 1000)
+            provider_lbl = res.headers.get("X-Video-Model") or "svd-xt-fp16"
+            return res.content, provider_lbl, elapsed_ms
+        except Exception as exc:
+            logger.warning("Remote /animate unavailable (%s); falling back to client motion", exc)
+            return None
 
     def get_provider_name(self) -> str:
         return "leffa_remote"

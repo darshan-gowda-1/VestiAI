@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -32,6 +32,7 @@ class TryOnJob(Base):
     model_name: Mapped[str] = mapped_column(String(100), default="franciszzj-leffa", nullable=False)
     resolution: Mapped[str] = mapped_column(String(10), default="720p", nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(20), default="1.0.0", nullable=False)
+    converted_to_cart: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     error_category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -51,6 +52,15 @@ class TryOnResult(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tryon_jobs.id", ondelete="CASCADE"), unique=True, nullable=False)
     result_storage_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    densepose_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    mask_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    video_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    video_provider: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    video_generation_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    background_ssim: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    background_psnr: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    leffa_model_variant: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    inference_breakdown_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     generation_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     provider_request_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

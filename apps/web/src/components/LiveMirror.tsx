@@ -1,19 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   Camera,
   CameraOff,
   Download,
+  Film,
   RefreshCw,
+  ShoppingBag,
+  Sparkles,
   Upload,
 } from "lucide-react";
-import { api, downloadImageFile, ProductItem, SystemStatus } from "@/lib/api";
+import { api, downloadImageFile, ProductItem, SystemStatus, TryOnJobItem } from "@/lib/api";
 import { CompareSlider } from "@/components/CompareSlider";
+import { ImageToVideoPlayer } from "@/components/ImageToVideoPlayer";
+import { useStore } from "@/components/StoreProvider";
 
 type Category = "tshirt" | "shirt" | "jacket" | "dress" | "trousers" | "skirt";
+type ResultView = "live_blend" | "slider" | "video";
 
 const CATEGORIES: { id: Category; label: string }[] = [
   { id: "tshirt", label: "T-Shirt" },
@@ -25,6 +31,7 @@ const CATEGORIES: { id: Category; label: string }[] = [
 ];
 
 export default function LiveMirror() {
+  const { addToCart } = useStore();
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [catalogue, setCatalogue] = useState<ProductItem[]>([]);
 
@@ -40,8 +47,15 @@ export default function LiveMirror() {
 
   const [applyingState, setApplyingState] = useState(false);
   const [capturedFrameUrl, setCapturedFrameUrl] = useState<string | null>(null);
+  const [completedJob, setCompletedJob] = useState<TryOnJobItem | null>(null);
   const [fittedResultUrl, setFittedResultUrl] = useState<string | null>(null);
   const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
+
+  // Live Video Transition Controls
+  const [resultView, setResultView] = useState<ResultView>("video");
+  const [liveBlendOpacity, setLiveBlendOpacity] = useState<number>(85);
+  const [autoFitLoop, setAutoFitLoop] = useState(false);
+  const [showTorsoGuide, setShowTorsoGuide] = useState(true);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -58,6 +72,7 @@ export default function LiveMirror() {
     stopMediaResources();
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     setCameraActive(false);
+    setAutoFitLoop(false);
     setConnecting(false);
     setConnectionState("standby");
   };
@@ -102,6 +117,7 @@ export default function LiveMirror() {
     setError(null);
     setConnecting(true);
     setFittedResultUrl(null);
+    setCompletedJob(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -125,7 +141,7 @@ export default function LiveMirror() {
     }
   };
 
-  const captureAndFit = async () => {
+  const captureAndFit = useCallback(async () => {
     const video = localVideoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) {
       setError("Camera feed is not ready yet. Allow camera permissions first.");
@@ -157,8 +173,10 @@ export default function LiveMirror() {
       });
 
       const frameFile = new File([blob], "mirror-capture.jpg", { type: "image/jpeg" });
-      if (capturedFrameUrl?.startsWith("blob:")) URL.revokeObjectURL(capturedFrameUrl);
-      setCapturedFrameUrl(URL.createObjectURL(blob));
+      setCapturedFrameUrl((prev) => {
+        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
 
       await api.ensureSession();
       await api.users.recordConsent("1.0.0");
@@ -180,19 +198,29 @@ export default function LiveMirror() {
 
       const completed = await api.tryons.poll(job.id);
       if (completed.status === "completed" && completed.result?.result_url) {
+        setCompletedJob(completed);
         setFittedResultUrl(completed.result.result_url);
         setGenerationTimeMs(completed.result.generation_time_ms || null);
-        setConnectionState("fitting ready");
+        setConnectionState("live transition active");
       } else {
         throw new Error(completed.error_message || "Leffa fitting failed.");
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to capture and synthesize look.");
       setConnectionState("camera live");
+      setAutoFitLoop(false);
     } finally {
       setApplyingState(false);
     }
-  };
+  }, [category, customGarmentFile, selectedProduct]);
+
+  useEffect(() => {
+    if (!autoFitLoop || !cameraActive || applyingState) return;
+    const timer = setTimeout(() => {
+      captureAndFit();
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [autoFitLoop, cameraActive, applyingState, captureAndFit]);
 
   const handleSelectCatalogueGarment = (prod: ProductItem) => {
     setSelectedProduct(prod);
@@ -219,8 +247,8 @@ export default function LiveMirror() {
       {/* Control Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-foreground">
-            Leffa Camera Capture
+          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+            Leffa Camera → Live Video Mirror
           </span>
           <span className="hidden h-3.5 w-px bg-border sm:inline-block" />
           <div className="inline-flex border border-border">
@@ -231,7 +259,7 @@ export default function LiveMirror() {
                 onClick={() => setCategory(c.id)}
                 className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
                   category === c.id
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -241,19 +269,29 @@ export default function LiveMirror() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[11px]">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              cameraActive
-                ? "bg-emerald-600 animate-pulse"
-                : connecting || applyingState
-                ? "bg-amber-500 animate-pulse"
-                : "bg-muted-foreground/40"
-            }`}
-          />
-          <span className="uppercase tracking-[0.14em] text-muted-foreground">
-            {connectionState}
-          </span>
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showTorsoGuide}
+              onChange={(e) => setShowTorsoGuide(e.target.checked)}
+            />
+            <span>Pose Guide</span>
+          </label>
+          <div className="flex items-center gap-2 font-mono text-[11px]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                cameraActive
+                  ? "bg-emerald-500 animate-pulse"
+                  : connecting || applyingState
+                  ? "bg-accent animate-pulse"
+                  : "bg-muted-foreground/40"
+              }`}
+            />
+            <span className="uppercase tracking-[0.14em] text-muted-foreground">
+              {connectionState}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -261,18 +299,18 @@ export default function LiveMirror() {
       {systemStatus && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-surface/60 px-5 py-3.5 text-xs">
           <div className="flex items-start gap-3">
-            <Camera className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
+            <Film className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} />
             <p className="text-muted-foreground leading-relaxed">
               {systemStatus.remote_gpu_configured || systemStatus.provider === "mock" ? (
                 <>
                   Connected to <strong className="text-foreground">franciszzj/Leffa</strong>{" "}
-                  ({systemStatus.remote_gpu_name || systemStatus.model}). Capture a clear portrait frame and press{" "}
-                  <strong className="text-foreground">Capture &amp; Fit Look</strong>.
+                  ({systemStatus.remote_gpu_name || systemStatus.model}). Capture a frame or enable{" "}
+                  <strong className="text-accent">Auto-Fit Loop</strong> to transition live camera footage into runway motion.
                 </>
               ) : (
                 <>
-                  Leffa GPU worker is not connected yet. Launch Kaggle / Colab in{" "}
-                  <Link href="/studio" className="underline text-foreground hover:text-accent">
+                  Leffa GPU worker is not connected yet. Connect Kaggle / Colab in{" "}
+                  <Link href="/studio" className="underline text-accent">
                     Fitting Studio
                   </Link>{" "}
                   first.
@@ -293,54 +331,142 @@ export default function LiveMirror() {
       {/* Main Mirror Layout */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8 border border-border bg-card p-5">
-          <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
             <div className="flex items-baseline gap-2.5">
               <span className="font-mono text-xs text-accent">
-                {fittedResultUrl ? "RESULT" : "MIRROR"}
+                {fittedResultUrl ? "TRANSITION" : "LIVE STREAM"}
               </span>
               <h2 className="font-serif text-xl font-medium">
-                {fittedResultUrl ? "Leffa Fitting Comparison" : "Camera Feed"}
+                {fittedResultUrl ? "Image → Live Video Synthesis" : "Live Camera Feed"}
               </h2>
             </div>
 
             {fittedResultUrl && (
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex border border-border">
+                  {(
+                    [
+                      ["video", "Live Motion"],
+                      ["live_blend", "Camera Blend"],
+                      ["slider", "Compare"],
+                    ] as const
+                  ).map(([m, lbl]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setResultView(m)}
+                      className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider ${
+                        resultView === m ? "bg-accent text-accent-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setFittedResultUrl(null);
+                    setCompletedJob(null);
                     setConnectionState(cameraActive ? "camera live" : "standby");
                   }}
-                  className="inline-flex items-center gap-1.5 border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-foreground"
+                  className="inline-flex items-center gap-1.5 border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-accent"
                 >
                   <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
-                  <span>Return to Camera</span>
+                  <span>Reset</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => downloadImageFile(fittedResultUrl, "vestiai-mirror-fitting.jpg")}
-                  className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground hover:bg-accent hover:border-accent"
+                  className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-foreground"
                 >
                   <Download className="h-3 w-3" strokeWidth={1.5} />
-                  <span>Download</span>
+                  <span>Image</span>
                 </button>
               </div>
             )}
           </div>
 
           {fittedResultUrl && capturedFrameUrl ? (
-            <div className="mx-auto max-w-md space-y-3">
-              <CompareSlider
-                beforeSrc={capturedFrameUrl}
-                afterSrc={fittedResultUrl}
-                beforeLabel="CAPTURED"
-                afterLabel="LEFFA"
-              />
-              {typeof generationTimeMs === "number" && generationTimeMs > 0 && (
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground text-center">
-                  Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via franciszzj/Leffa
-                </p>
+            <div className="space-y-4">
+              {resultView === "video" ? (
+                <ImageToVideoPlayer
+                  jobId={completedJob?.id}
+                  personUrl={capturedFrameUrl}
+                  resultUrl={fittedResultUrl}
+                  maskUrl={completedJob?.result?.mask_url}
+                  initialVideoUrl={completedJob?.result?.video_url}
+                />
+              ) : resultView === "slider" ? (
+                <div className="mx-auto max-w-md">
+                  <CompareSlider
+                    beforeSrc={capturedFrameUrl}
+                    afterSrc={fittedResultUrl}
+                    beforeLabel="CAPTURED"
+                    afterLabel="LEFFA"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="relative mx-auto aspect-[3/4] max-w-md overflow-hidden border border-border bg-surface">
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className={`h-full w-full -scale-x-100 object-cover ${cameraActive ? "block" : "hidden"}`}
+                    />
+                    {!cameraActive && (
+                      <img src={capturedFrameUrl} alt="Captured" className="h-full w-full object-cover" />
+                    )}
+                    <img
+                      src={fittedResultUrl}
+                      alt="Blended Leffa Look"
+                      style={{ opacity: liveBlendOpacity / 100 }}
+                      className="absolute inset-0 h-full w-full object-cover transition-opacity duration-300"
+                    />
+                  </div>
+                  <div className="mx-auto max-w-md flex items-center gap-3">
+                    <span className="font-mono text-[10px] uppercase text-muted-foreground">Live Blend</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={liveBlendOpacity}
+                      onChange={(e) => setLiveBlendOpacity(Number(e.target.value))}
+                      className="flex-1 accent-accent"
+                    />
+                    <span className="font-mono text-[10px] text-accent">{liveBlendOpacity}%</span>
+                  </div>
+                </div>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                {typeof generationTimeMs === "number" && generationTimeMs > 0 ? (
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                    Synthesized in {(generationTimeMs / 1000).toFixed(1)}s via franciszzj/Leffa
+                  </p>
+                ) : (
+                  <span />
+                )}
+                {selectedProduct && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addToCart({
+                        productId: selectedProduct.id,
+                        size: selectedProduct.sizes?.[1] || "M",
+                        colorName: selectedProduct.colors?.[0]?.name || "Atelier Default",
+                        tryonJobId: completedJob?.id,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 border border-accent bg-accent px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-accent-foreground"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <span>Add Fitted Piece to Bag</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-surface">
@@ -354,10 +480,35 @@ export default function LiveMirror() {
                 }`}
               />
 
+              {/* Torso & Shoulder Silhouette Alignment Guide */}
+              {cameraActive && showTorsoGuide && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <svg viewBox="0 0 300 380" className="h-[85%] w-auto opacity-55">
+                    <ellipse
+                      cx="150"
+                      cy="62"
+                      rx="32"
+                      ry="40"
+                      fill="none"
+                      stroke="#D4AF75"
+                      strokeDasharray="6 4"
+                      strokeWidth="1.5"
+                    />
+                    <path
+                      d="M78,150 Q150,115 222,150 L236,340 L64,340 Z"
+                      fill="none"
+                      stroke="#D4AF75"
+                      strokeDasharray="6 4"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                </div>
+              )}
+
               {applyingState && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/80 backdrop-blur-xs">
                   <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-accent" />
-                  <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.18em]">
+                  <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.18em] text-accent">
                     Synthesizing with Leffa...
                   </p>
                 </div>
@@ -365,12 +516,12 @@ export default function LiveMirror() {
 
               {!cameraActive && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface/90 p-8 text-center">
-                  <Camera className="h-8 w-8 text-muted-foreground" strokeWidth={1.25} />
+                  <Camera className="h-8 w-8 text-accent" strokeWidth={1.25} />
                   <p className="mt-4 font-serif text-2xl font-normal">
-                    {connecting ? "Initializing Camera..." : "Studio Fitting Mirror"}
+                    {connecting ? "Initializing Camera..." : "Live Image-to-Video Mirror"}
                   </p>
                   <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
-                    Enable your camera, pick a garment from the wardrobe strip, and capture a crisp still frame for franciszzj/Leffa try-on.
+                    Enable your camera, align inside the Champagne Gold silhouette guide, and transform your portrait into an animated virtual look.
                   </p>
                 </div>
               )}
@@ -378,13 +529,13 @@ export default function LiveMirror() {
           )}
 
           {/* Action Bar */}
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             {!cameraActive ? (
               <button
                 type="button"
                 disabled={connecting}
                 onClick={startMirrorCamera}
-                className="inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-2 border border-accent bg-accent px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <Camera className="h-4 w-4" strokeWidth={1.5} />
                 <span>{connecting ? "Starting..." : "Start Camera Mirror"}</span>
@@ -395,10 +546,22 @@ export default function LiveMirror() {
                   type="button"
                   disabled={applyingState}
                   onClick={captureAndFit}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 border border-primary bg-primary px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-accent hover:border-accent disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-2 border border-accent bg-accent px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  <Camera className="h-4 w-4" strokeWidth={1.5} />
-                  <span>{applyingState ? "Synthesizing..." : "Capture & Fit Look"}</span>
+                  <Sparkles className="h-4 w-4" strokeWidth={1.5} />
+                  <span>{applyingState ? "Synthesizing..." : "Capture & Animate Look"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoFitLoop((v) => !v)}
+                  className={`inline-flex shrink-0 items-center gap-2 border px-4 py-3 font-mono text-[11px] uppercase tracking-[0.14em] ${
+                    autoFitLoop
+                      ? "border-accent bg-accent/15 text-accent"
+                      : "border-border bg-card text-foreground"
+                  }`}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${autoFitLoop ? "animate-spin" : ""}`} />
+                  <span>{autoFitLoop ? "Auto-Fit On (10s)" : "Auto-Fit Loop"}</span>
                 </button>
                 <button
                   type="button"
@@ -431,7 +594,7 @@ export default function LiveMirror() {
             <button
               type="button"
               onClick={() => garmentInputRef.current?.click()}
-              className="mb-4 flex w-full items-center justify-center gap-2 border border-dashed border-border bg-surface/50 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground hover:border-foreground hover:text-foreground"
+              className="mb-4 flex w-full items-center justify-center gap-2 border border-dashed border-border bg-surface/50 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground hover:border-accent hover:text-foreground"
             >
               <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Upload Custom Reference</span>
@@ -453,7 +616,7 @@ export default function LiveMirror() {
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground mb-2.5">
               Select Piece to Try On
             </p>
-            <div className="grid grid-cols-2 gap-3 max-h-[360px] overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-1">
               {catalogue.map((prod) => {
                 const active = selectedProduct?.id === prod.id;
                 return (
@@ -482,7 +645,7 @@ export default function LiveMirror() {
           </div>
 
           <p className="border-t border-border pt-3 text-[11px] leading-relaxed text-muted-foreground">
-            Camera snapshot synthesis powered exclusively by franciszzj/Leffa. Captures are stripped of EXIF tags before processing.
+            Camera snapshot synthesis powered by franciszzj/Leffa + interactive runway motion transitions.
           </p>
         </div>
       </div>

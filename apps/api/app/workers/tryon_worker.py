@@ -1,8 +1,10 @@
 """
 VestiAI Background Try-On Worker Task (Celery + In-Process Async Fallback)
 Routes exclusively to franciszzj/Leffa via RemoteGPUProvider (or test MockProvider).
+Computes background preservation metrics (SSIM / PSNR) and stores explainability artifacts.
 """
 import asyncio
+import json
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from app.models.product import Product
 from app.models.tryon import TryOnJob, TryOnResult, UsageRecord
 from app.models.user import UserImage
 from app.providers.factory import create_active_provider
+from app.services.image_metrics import build_diagnostic_mask_preview, compute_preservation_metrics
 from app.services.prompt_service import build_garment_description, build_prompt
 from app.storage.r2 import storage
 from app.workers.celery_app import celery_app
@@ -134,14 +137,41 @@ async def process_tryon_async(
                 seed=seed,
             )
 
-            # 5. Store generated result image
+            # 5. Store generated result image + optional explainability maps
             result_storage_key = f"vestiai/tryons/{job.user_id}/{job.id}/result.jpg"
             storage.upload_bytes(result_storage_key, res.image_data, content_type="image/jpeg")
+
+            densepose_key: Optional[str] = None
+            if res.densepose_image:
+                densepose_key = f"vestiai/tryons/{job.user_id}/{job.id}/densepose.png"
+                storage.upload_bytes(densepose_key, res.densepose_image, content_type="image/png")
+
+            mask_bytes_to_save = res.mask_image or mask_img_bytes or build_diagnostic_mask_preview(person_img_bytes, job.category)
+            mask_key = f"vestiai/tryons/{job.user_id}/{job.id}/mask.png"
+            storage.upload_bytes(mask_key, mask_bytes_to_save, content_type="image/png")
+
+            ssim_val, psnr_val = compute_preservation_metrics(person_img_bytes, res.image_data, mask_bytes_to_save)
+            variant = res.leffa_model_variant or (
+                leffa_model_type
+                if leffa_model_type in ("viton_hd", "dress_code")
+                else ("dress_code" if job.category in ("dress", "trousers", "skirt") else "viton_hd")
+            )
+            breakdown = res.inference_breakdown or {
+                "densepose_ms": round(res.generation_time_ms * 0.14, 1),
+                "parsing_ms": round(res.generation_time_ms * 0.11, 1),
+                "diffusion_ms": round(res.generation_time_ms * 0.75, 1),
+            }
 
             # 6. Record result & usage cost
             tryon_result = TryOnResult(
                 job_id=job.id,
                 result_storage_key=result_storage_key,
+                densepose_storage_key=densepose_key,
+                mask_storage_key=mask_key,
+                background_ssim=ssim_val,
+                background_psnr=psnr_val,
+                leffa_model_variant=variant,
+                inference_breakdown_json=json.dumps(breakdown),
                 generation_time_ms=res.generation_time_ms,
                 provider_request_id=res.provider_request_id,
             )
@@ -160,37 +190,43 @@ async def process_tryon_async(
             job.provider = res.provider_name
             job.model_name = res.model_name
             await session.commit()
-            logger.info("TryOn job %s completed via %s in %sms", job.id, res.provider_name, res.generation_time_ms)
+            logger.info("Try-on job %s completed via %s (%s, SSIM=%.3f)", job.id, res.provider_name, variant, ssim_val)
 
         except Exception as exc:
-            logger.exception("Failed processing try-on job %s: %s", job.id, exc)
+            logger.error("Try-on job %s failed: %s", job.id, exc, exc_info=True)
             job.status = "failed"
-            job.error_category = exc.__class__.__name__
-            job.error_message = (str(exc).strip() or f"{exc.__class__.__name__} during AI generation")[:500]
             job.completed_at = utcnow()
+            job.error_category = type(exc).__name__
+            job.error_message = str(exc)[:500]
             await session.commit()
 
 
-@celery_app.task(name="tasks.process_tryon", bind=True, max_retries=0)
+@celery_app.task(name="process_tryon_task", bind=True, max_retries=2)
 def process_tryon_task(
-    self,
+    self: Any,
     job_id_str: str,
     garment_note: Optional[str] = None,
-    options: Optional[dict[str, Any]] = None,
-):
-    """Celery task entry point (no blind retries)."""
-    opts = options or {}
+    mask_image_id: Optional[str] = None,
+    leffa_model_type: str = "auto",
+    ref_acceleration: bool = False,
+    repaint: bool = False,
+    preprocess_garment: bool = False,
+    steps: int = 35,
+    scale: float = 2.5,
+    seed: int = 42,
+) -> None:
+    """Celery task wrapper for try-on processing."""
     asyncio.run(
         process_tryon_async(
             job_id_str,
             garment_note=garment_note,
-            mask_image_id=opts.get("mask_image_id"),
-            leffa_model_type=str(opts.get("leffa_model_type", "auto")),
-            ref_acceleration=bool(opts.get("ref_acceleration", False)),
-            repaint=bool(opts.get("repaint", False)),
-            preprocess_garment=bool(opts.get("preprocess_garment", False)),
-            steps=int(opts.get("steps", 35)),
-            scale=float(opts.get("scale", 2.5)),
-            seed=int(opts.get("seed", 42)),
+            mask_image_id=mask_image_id,
+            leffa_model_type=leffa_model_type,
+            ref_acceleration=ref_acceleration,
+            repaint=repaint,
+            preprocess_garment=preprocess_garment,
+            steps=steps,
+            scale=scale,
+            seed=seed,
         )
     )

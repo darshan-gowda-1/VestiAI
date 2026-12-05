@@ -17,6 +17,10 @@ class TryOnResult:
     generation_time_ms: int
     cost_usd: float
     provider_request_id: Optional[str] = None
+    densepose_image: Optional[bytes] = None
+    mask_image: Optional[bytes] = None
+    leffa_model_variant: Optional[str] = None
+    inference_breakdown: Optional[dict[str, float]] = None
 
 
 class VirtualTryOnProvider(ABC):

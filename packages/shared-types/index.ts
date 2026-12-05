@@ -23,6 +23,8 @@ export type UserRole = "user" | "admin";
 
 export type ImageType = "person" | "garment" | "mask";
 
+export type MotionStyle = "runway" | "orbit" | "breeze" | "morph";
+
 export interface User {
   id: string;
   name: string;
@@ -52,10 +54,26 @@ export interface Category {
   description?: string;
 }
 
+export interface ProductColor {
+  name: string;
+  hex: string;
+}
+
 export interface Product {
   id: string;
   name: string;
+  slug?: string;
+  brand?: string;
   description?: string;
+  material?: string;
+  fitType?: string;
+  careInstructions?: string;
+  sizes?: string[];
+  colors?: ProductColor[];
+  stockCount?: number;
+  ratingAvg?: number;
+  reviewCount?: number;
+  isFeatured?: boolean;
   categoryId: string;
   price?: number;
   status: "active" | "draft" | "archived";
@@ -82,6 +100,7 @@ export interface TryOnJob {
   status: JobStatus;
   provider: string;
   resolution: Resolution;
+  convertedToCart?: boolean;
   queuedAt: string;
   startedAt?: string;
   completedAt?: string;
@@ -94,6 +113,13 @@ export interface TryOnResult {
   jobId: string;
   resultStorageKey: string;
   resultUrl?: string;
+  denseposeUrl?: string;
+  maskUrl?: string;
+  videoUrl?: string;
+  videoProvider?: string;
+  backgroundSsim?: number;
+  backgroundPsnr?: number;
+  leffaModelVariant?: string;
   generationTimeMs?: number;
   createdAt: string;
 }
