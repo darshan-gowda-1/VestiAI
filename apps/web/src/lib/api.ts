@@ -34,6 +34,7 @@ export interface ProductItem {
   id: string;
   name: string;
   slug?: string;
+  gender?: "men" | "women" | "unisex";
   brand?: string;
   description?: string;
   material?: string;
@@ -343,10 +344,11 @@ class ApiClient {
     list: (
       category?: string,
       search?: string,
-      opts?: { fitType?: string; maxPrice?: number; sort?: string }
+      opts?: { gender?: string; fitType?: string; maxPrice?: number; sort?: string }
     ) => {
       const params = new URLSearchParams();
       if (category && category !== "all") params.append("category_slug", category);
+      if (opts?.gender && opts.gender !== "all") params.append("gender", opts.gender);
       if (search) params.append("search", search);
       if (opts?.fitType && opts.fitType !== "all") params.append("fit_type", opts.fitType);
       if (opts?.maxPrice !== undefined) params.append("max_price", String(opts.maxPrice));

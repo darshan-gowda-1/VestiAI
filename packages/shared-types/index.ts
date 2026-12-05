@@ -63,6 +63,7 @@ export interface Product {
   id: string;
   name: string;
   slug?: string;
+  gender?: "men" | "women" | "unisex";
   brand?: string;
   description?: string;
   material?: string;

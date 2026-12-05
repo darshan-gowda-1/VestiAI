@@ -38,6 +38,7 @@ const FALLBACK_SHOWCASE = [
 export function HomeShowcaseClient() {
   const { openTryOnAnywhere, addToCart, toggleWishlist, wishlistIds } = useStore();
   const [products, setProducts] = useState<ProductItem[]>([]);
+  const [deptFilter, setDeptFilter] = useState<"all" | "men" | "women">("all");
   const [stageMode, setStageMode] = useState<"3d" | "video">("3d");
   const [active3DIdx, setActive3DIdx] = useState(0);
 
@@ -47,6 +48,11 @@ export function HomeShowcaseClient() {
       .then((items) => setProducts(items))
       .catch(() => setProducts([]));
   }, []);
+
+  const filteredProducts =
+    deptFilter === "all"
+      ? products
+      : products.filter((p) => p.gender === deptFilter);
 
   const showcasePool =
     products.length > 0
@@ -199,6 +205,67 @@ export function HomeShowcaseClient() {
         </div>
       </section>
 
+      {/* ── Men's Wear vs Women's Wear Editorial Departments ─────────────── */}
+      <section className="border-b border-border bg-background py-16">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="grid gap-6 md:grid-cols-2">
+            <Link
+              href="/products?gender=men"
+              className="group relative flex min-h-[280px] items-end overflow-hidden border border-border bg-card p-7 transition-colors hover:border-accent"
+            >
+              <img
+                src="/images/garment-blazer.png"
+                alt="Men's Wear"
+                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-65 transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent" />
+              <div className="relative z-10 max-w-xs space-y-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
+                  Department 01
+                </span>
+                <h3 className="font-serif text-3xl font-normal text-foreground">
+                  Men&apos;s Wear
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Architectural wool blazers, brushed oxford shirting, heavyweight tees, and double-pleated trousers.
+                </p>
+                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+                  <span>Shop Men&apos;s Atelier</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </div>
+            </Link>
+
+            <Link
+              href="/products?gender=women"
+              className="group relative flex min-h-[280px] items-end overflow-hidden border border-border bg-card p-7 transition-colors hover:border-accent"
+            >
+              <img
+                src="/images/garment-silk-blouse.png"
+                alt="Women's Wear"
+                className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-65 transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent" />
+              <div className="relative z-10 max-w-xs space-y-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
+                  Department 02
+                </span>
+                <h3 className="font-serif text-3xl font-normal text-foreground">
+                  Women&apos;s Wear
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Bias-cut mulberry silk dresses, champagne blouses, satin midi skirts, lambskin moto &amp; camel overcoats.
+                </p>
+                <span className="inline-flex items-center gap-1.5 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
+                  <span>Shop Women&apos;s Atelier</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </div>
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* ── Curated E-Commerce Storefront Strip ──────────────────────────── */}
       <section className="border-b border-border py-20">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
@@ -211,17 +278,43 @@ export function HomeShowcaseClient() {
                 Curated Luxury Ready-to-Wear
               </h2>
             </div>
-            <Link
-              href="/products"
-              className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.16em] text-foreground hover:text-accent transition-colors"
-            >
-              <span>Shop All {products.length > 0 ? `${products.length} Pieces` : "Collection"}</span>
-              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </Link>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="inline-flex border border-border bg-card p-1">
+                {(
+                  [
+                    ["all", "All"],
+                    ["men", "Men"],
+                    ["women", "Women"],
+                  ] as const
+                ).map(([g, lbl]) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setDeptFilter(g)}
+                    className={`px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
+                      deptFilter === g
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <Link
+                href={deptFilter === "all" ? "/products" : `/products?gender=${deptFilter}`}
+                className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.16em] text-foreground hover:text-accent transition-colors"
+              >
+                <span>View All ({filteredProducts.length || products.length})</span>
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </Link>
+            </div>
           </div>
 
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {(products.length > 0 ? products.slice(0, 8) : []).map((item) => {
+            {(filteredProducts.length > 0 ? filteredProducts.slice(0, 8) : []).map((item) => {
               const inWish = wishlistIds.has(item.id);
               const imgUrl = item.images[0]?.url || "/images/garment-blazer.png";
               return (
@@ -280,7 +373,10 @@ export function HomeShowcaseClient() {
                   <div className="flex flex-1 flex-col justify-between p-4">
                     <div>
                       <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                        <span>{item.category_name || "Atelier"}</span>
+                        <span>
+                          {item.gender === "men" ? "Men · " : item.gender === "women" ? "Women · " : ""}
+                          {item.category_name || "Atelier"}
+                        </span>
                         <span className="flex items-center gap-1 text-accent">
                           <Star className="h-2.5 w-2.5 fill-accent" />
                           <span>{(item.rating_avg || 4.9).toFixed(1)}</span>

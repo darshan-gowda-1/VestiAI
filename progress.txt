@@ -202,3 +202,8 @@
 - Gotchas & Learnings:
   - Replaced `next/font/google` remote font fetches in `layout.tsx` with local CSS font stacks in `globals.css` so production `next build` succeeds reliably offline without `fonts.googleapis.com` network dependency.
   - Next.js 16 dynamic route hooks (`useParams`) require wrapping inside `<Suspense>` to pass prerender static page checks cleanly.
+
+## [2026-12-05 20:08] - Men's Wear & Women's Wear Department Separation
+- Added `gender` column (`men` / `women` / `unisex`) to `Product` model (`apps/api/app/models/product.py`), SQLite auto-migration & 13-garment seed (`apps/api/app/core/database.py`: 7 Men's garments + 6 Women's garments), `ProductResponse` schema, and `GET /api/v1/products?gender=men|women`.
+- Updated `Navbar.tsx` (`Men` & `Women` top-level routes), `HomeShowcaseClient.tsx` (Department Portal cards + interactive `All | Men | Women` showcase tabs), `/products` (`<Suspense>` URL sync for `?gender=men|women`, segmented Department Bar, smart category filtering), `/products/[id]` (department breadcrumb), `TryOnStudio.tsx`, and `LiveMirror.tsx` (`All | Men | Women` wardrobe filters).
+- Verified `pyrefly check` (`0` errors), `pytest` (`19` passed), `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`18/18` routes).

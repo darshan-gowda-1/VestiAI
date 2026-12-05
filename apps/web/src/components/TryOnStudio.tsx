@@ -43,6 +43,7 @@ export default function TryOnStudio() {
 
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [catalogue, setCatalogue] = useState<ProductItem[]>([]);
+  const [catalogueGender, setCatalogueGender] = useState<"all" | "men" | "women">("all");
 
   const [personFile, setPersonFile] = useState<File | null>(null);
   const [personPreview, setPersonPreview] = useState<string | null>(null);
@@ -725,11 +726,31 @@ export default function TryOnStudio() {
           {/* Quick-select from seeded catalogue */}
           {catalogue.length > 0 && (
             <div className="mt-4">
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                Collection Quick-Select
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                  Collection Quick-Select
+                </p>
+                <div className="inline-flex border border-border">
+                  {(["all", "men", "women"] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setCatalogueGender(g)}
+                      className={`px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
+                        catalogueGender === g
+                          ? "bg-accent text-accent-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-                {catalogue.map((prod) => {
+                {catalogue
+                  .filter((p) => catalogueGender === "all" || p.gender === catalogueGender)
+                  .map((prod) => {
                   const isSel = selectedProduct?.id === prod.id;
                   return (
                     <button

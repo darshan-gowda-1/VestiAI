@@ -66,6 +66,7 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
         id=prod.id,
         name=prod.name,
         slug=prod.slug,
+        gender=prod.gender,
         brand=prod.brand,
         description=prod.description,
         material=prod.material,
@@ -100,6 +101,7 @@ def _serialize_product(prod: Product, include_reviews: bool = False) -> ProductR
 @router.get("", response_model=List[ProductResponse])
 async def list_products(
     category_slug: Optional[str] = Query(None, description="Filter by category slug"),
+    gender: Optional[str] = Query(None, pattern="^(all|men|women|unisex)$", description="Filter by department (men/women)"),
     search: Optional[str] = Query(None, description="Search query"),
     fit_type: Optional[str] = Query(None, description="Filter by fit (Tailored, Relaxed, Oversized, Fluid)"),
     max_price: Optional[float] = Query(None, ge=0, description="Maximum price USD"),
@@ -115,6 +117,9 @@ async def list_products(
 
     if category_slug and category_slug != "all":
         stmt = stmt.join(Category).where(Category.slug == category_slug)
+
+    if gender and gender != "all":
+        stmt = stmt.where(Product.gender == gender)
 
     if search:
         stmt = stmt.where(Product.name.ilike(f"%{search}%"))

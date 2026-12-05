@@ -57,8 +57,10 @@ export function Navbar() {
   };
 
   const navLinks = [
+    { href: "/products?gender=men", label: "Men" },
+    { href: "/products?gender=women", label: "Women" },
     { href: "/products", label: "Collection" },
-    { href: "/studio", label: "Fitting Studio" },
+    { href: "/studio", label: "Studio" },
     { href: "/live", label: "Live Mirror" },
     { href: "/analytics", label: "ML Lab" },
     { href: "/orders", label: "Orders" },
@@ -76,9 +78,9 @@ export function Navbar() {
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-7 lg:flex">
+        <nav className="hidden items-center gap-6 lg:flex">
           {navLinks.map((link) => {
-            const active = pathname === link.href || (link.href !== "/" && pathname.startsWith(`${link.href}/`));
+            const active = pathname === link.href;
             return (
               <Link
                 key={link.href}

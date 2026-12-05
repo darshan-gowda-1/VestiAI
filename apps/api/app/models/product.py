@@ -34,6 +34,7 @@ class Product(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     slug: Mapped[Optional[str]] = mapped_column(String(160), unique=True, index=True, nullable=True)
+    gender: Mapped[str] = mapped_column(String(20), default="unisex", nullable=False, index=True)
     brand: Mapped[str] = mapped_column(String(100), default="VestiAI Atelier", nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     material: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

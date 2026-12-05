@@ -130,13 +130,20 @@ function ProductDetailContent() {
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-10 sm:px-8">
-        <Link
-          href="/products"
-          className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground hover:text-accent"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Collection</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+          <Link href="/products" className="inline-flex items-center gap-2 hover:text-accent">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Collection</span>
+          </Link>
+          {product && (product.gender === "men" || product.gender === "women") && (
+            <>
+              <span>/</span>
+              <Link href={`/products?gender=${product.gender}`} className="text-accent hover:underline">
+                {product.gender === "men" ? "Men's Wear" : "Women's Wear"}
+              </Link>
+            </>
+          )}
+        </div>
 
         {loading ? (
           <div className="mt-8 grid gap-10 lg:grid-cols-12">
@@ -208,7 +215,7 @@ function ProductDetailContent() {
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-accent">
-                      {product.brand || "VestiAI Atelier"} · {product.category_name}
+                      {product.gender === "men" ? "Men's Wear" : product.gender === "women" ? "Women's Wear" : "Atelier"} · {product.category_name}
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono text-xs text-accent">
                       <Star className="h-3.5 w-3.5 fill-accent" />

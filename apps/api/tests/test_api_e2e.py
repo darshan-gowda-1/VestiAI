@@ -164,11 +164,17 @@ def test_ecommerce_video_explainability_and_analytics_e2e():
         assert guest.status_code == 200
         headers = {"Authorization": f"Bearer {guest.json()['access_token']}"}
 
-        # 1. Enriched 6-category catalogue
+        # 1. Enriched 6-category catalogue + strict Men / Women separation
         prods_res = client.get("/api/v1/products?sort=price_desc")
         assert prods_res.status_code == 200
         prods = prods_res.json()
         assert len(prods) >= 12
+        men_prods = client.get("/api/v1/products?gender=men").json()
+        women_prods = client.get("/api/v1/products?gender=women").json()
+        assert len(men_prods) >= 5
+        assert len(women_prods) >= 5
+        assert all(p["gender"] == "men" for p in men_prods)
+        assert all(p["gender"] == "women" for p in women_prods)
         first = prods[0]
         assert len(first["sizes"]) >= 3
         assert len(first["colors"]) >= 1

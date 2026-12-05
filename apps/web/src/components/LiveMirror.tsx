@@ -34,6 +34,7 @@ export default function LiveMirror() {
   const { addToCart } = useStore();
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [catalogue, setCatalogue] = useState<ProductItem[]>([]);
+  const [wardrobeGender, setWardrobeGender] = useState<"all" | "men" | "women">("all");
 
   const [cameraActive, setCameraActive] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -613,11 +614,31 @@ export default function LiveMirror() {
               </div>
             )}
 
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground mb-2.5">
-              Select Piece to Try On
-            </p>
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Select Piece to Try On
+              </p>
+              <div className="inline-flex border border-border">
+                {(["all", "men", "women"] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setWardrobeGender(g)}
+                    className={`px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
+                      wardrobeGender === g
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-1">
-              {catalogue.map((prod) => {
+              {catalogue
+                .filter((p) => wardrobeGender === "all" || p.gender === wardrobeGender)
+                .map((prod) => {
                 const active = selectedProduct?.id === prod.id;
                 return (
                   <button

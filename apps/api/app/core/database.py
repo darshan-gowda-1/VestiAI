@@ -63,6 +63,7 @@ async def _ensure_sqlite_columns(conn) -> None:
     migrations: dict[str, list[tuple[str, str]]] = {
         "products": [
             ("slug", "VARCHAR(160)"),
+            ("gender", "VARCHAR(20) NOT NULL DEFAULT 'unisex'"),
             ("brand", "VARCHAR(100) NOT NULL DEFAULT 'VestiAI Atelier'"),
             ("material", "VARCHAR(255)"),
             ("fit_type", "VARCHAR(40) NOT NULL DEFAULT 'Tailored'"),
@@ -140,6 +141,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Atelier Charcoal Wool Blazer",
                 "slug": "atelier-charcoal-wool-blazer",
+                "gender": "men",
                 "description": "Single-breasted tailored blazer in fine Italian virgin wool with notched lapels, horn buttons, and sculpted shoulder line.",
                 "category_slug": "jacket",
                 "price": 340.00,
@@ -158,6 +160,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Brushed Oxford Poplin Shirt",
                 "slug": "brushed-oxford-poplin-shirt",
+                "gender": "men",
                 "description": "Crisp pale-blue organic cotton oxford shirt with mother-of-pearl buttons, box pleat yoke, and relaxed drape.",
                 "category_slug": "shirt",
                 "price": 145.00,
@@ -176,6 +179,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Double-Breasted Gabardine Trench",
                 "slug": "double-breasted-gabardine-trench",
+                "gender": "men",
                 "description": "Classic sand-beige water-repellent cotton gabardine trench coat with storm flap, belted waist, and horn buckles.",
                 "category_slug": "jacket",
                 "price": 490.00,
@@ -194,6 +198,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Bias-Cut Matte Silk Midi Dress",
                 "slug": "bias-cut-matte-silk-midi-dress",
+                "gender": "women",
                 "description": "Minimalist architectural midi dress crafted from heavyweight matte mulberry silk in obsidian black with fluid bias drape.",
                 "category_slug": "dress",
                 "price": 295.00,
@@ -212,6 +217,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Oatmeal Fine Merino Crewneck",
                 "slug": "oatmeal-fine-merino-crewneck",
+                "gender": "men",
                 "description": "Soft 12-gauge extra-fine merino wool crewneck sweater in warm oatmeal with fully fashioned saddle shoulders.",
                 "category_slug": "tshirt",
                 "price": 175.00,
@@ -230,6 +236,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Double-Pleated Slate Wool Trousers",
                 "slug": "double-pleated-slate-wool-trousers",
+                "gender": "men",
                 "description": "High-waisted double-pleated tailored trousers cut with an architectural straight leg in brushed slate worsted wool.",
                 "category_slug": "trousers",
                 "price": 240.00,
@@ -248,6 +255,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Champagne Mulberry Silk Blouse",
                 "slug": "champagne-mulberry-silk-blouse",
+                "gender": "women",
                 "description": "Draped luxury shirting in luminous champagne mulberry silk with elongated French cuffs and concealed placket.",
                 "category_slug": "shirt",
                 "price": 230.00,
@@ -266,6 +274,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Obsidian Lambskin Cropped Moto Jacket",
                 "slug": "obsidian-lambskin-moto-jacket",
+                "gender": "women",
                 "description": "Supple full-grain lambskin leather jacket finished with brushed gunmetal zippers and clean atelier paneling.",
                 "category_slug": "jacket",
                 "price": 680.00,
@@ -283,6 +292,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Ivory Satin Bias Midi Skirt",
                 "slug": "ivory-satin-bias-midi-skirt",
+                "gender": "women",
                 "description": "Clean high-rise bias-cut skirt in liquid ivory satin with invisible side zip and weight-balanced hem.",
                 "category_slug": "skirt",
                 "price": 195.00,
@@ -301,6 +311,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Espresso Heavyweight Atelier Tee",
                 "slug": "espresso-heavyweight-atelier-tee",
+                "gender": "men",
                 "description": "Architectural boxy crewneck t-shirt knitted from 310 GSM combed organic cotton jersey with dense rib collar.",
                 "category_slug": "tshirt",
                 "price": 95.00,
@@ -319,6 +330,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Camel Hair Architectural Overcoat",
                 "slug": "camel-hair-architectural-overcoat",
+                "gender": "women",
                 "description": "Full-length double-faced camel hair overcoat with sharp peak lapels and unconstructed Parisian drape.",
                 "category_slug": "jacket",
                 "price": 760.00,
@@ -336,6 +348,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Emerald Velvet Evening Column Dress",
                 "slug": "emerald-velvet-column-dress",
+                "gender": "women",
                 "description": "Sculpted silk-blend velvet column dress in deep emerald-noir with architectural neckline and back vent.",
                 "category_slug": "dress",
                 "price": 420.00,
@@ -353,6 +366,7 @@ async def seed_catalogue() -> None:
             {
                 "name": "Midnight Twill Relaxed Wide Trousers",
                 "slug": "midnight-twill-wide-trousers",
+                "gender": "men",
                 "description": "Relaxed wide-leg trousers woven from high-twist midnight charcoal Japanese cotton twill with crisp front pleats.",
                 "category_slug": "trousers",
                 "price": 265.00,
@@ -384,6 +398,7 @@ async def seed_catalogue() -> None:
                 prod = Product(
                     name=str(p_data["name"]),
                     slug=str(p_data["slug"]),
+                    gender=str(p_data["gender"]),
                     brand="VestiAI Atelier",
                     description=str(p_data["description"]),
                     material=str(p_data["material"]),
@@ -419,6 +434,7 @@ async def seed_catalogue() -> None:
                 if not prod.care_instructions:
                     prod.care_instructions = str(p_data["care_instructions"])
                 prod.fit_type = str(p_data["fit_type"])
+                prod.gender = str(p_data["gender"])
                 prod.sizes_json = sizes_str
                 prod.colors_json = colors_str
                 prod.is_featured = bool(p_data["is_featured"])

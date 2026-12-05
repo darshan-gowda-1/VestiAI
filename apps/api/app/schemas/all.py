@@ -174,6 +174,7 @@ class ProductResponse(BaseModel):
     id: uuid.UUID
     name: str
     slug: Optional[str] = None
+    gender: str = "unisex"
     brand: str = "VestiAI Atelier"
     description: Optional[str] = None
     material: Optional[str] = None

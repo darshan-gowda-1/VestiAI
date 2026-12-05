@@ -1,26 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, Heart, Search, ShoppingBag, SlidersHorizontal, Sparkles, Star } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { api, ProductItem } from "@/lib/api";
 import { useStore } from "@/components/StoreProvider";
 
+type Department = "all" | "men" | "women";
+
+const DEPARTMENTS: { id: Department; label: string; subtitle: string }[] = [
+  { id: "all", label: "All Collection", subtitle: "Complete Ready-to-Wear Archive" },
+  { id: "men", label: "Men's Wear", subtitle: "Tailored Menswear, Shirting & Trousers" },
+  { id: "women", label: "Women's Wear", subtitle: "Silk Dresses, Blouses, Skirts & Outerwear" },
+];
+
 const FILTER_CATEGORIES = [
-  { slug: "all", label: "All Pieces" },
-  { slug: "jacket", label: "Outerwear" },
-  { slug: "shirt", label: "Shirting" },
-  { slug: "tshirt", label: "Knit & Tees" },
-  { slug: "dress", label: "Dresses" },
-  { slug: "trousers", label: "Trousers" },
-  { slug: "skirt", label: "Skirts" },
+  { slug: "all", label: "All Pieces", hideFor: [] as Department[] },
+  { slug: "jacket", label: "Outerwear", hideFor: [] as Department[] },
+  { slug: "shirt", label: "Shirting", hideFor: [] as Department[] },
+  { slug: "tshirt", label: "Knit & Tees", hideFor: [] as Department[] },
+  { slug: "dress", label: "Dresses", hideFor: ["men"] as Department[] },
+  { slug: "trousers", label: "Trousers", hideFor: [] as Department[] },
+  { slug: "skirt", label: "Skirts", hideFor: ["men"] as Department[] },
 ];
 
 const FIT_FILTERS = ["all", "Tailored", "Relaxed", "Oversized", "Fluid"];
 
-export default function ProductsPage() {
+function ProductsStorefrontContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlGender = searchParams.get("gender");
+  const department: Department =
+    urlGender === "men" ? "men" : urlGender === "women" ? "women" : "all";
+
   const { openTryOnAnywhere, addToCart, toggleWishlist, wishlistIds } = useStore();
 
   const [products, setProducts] = useState<ProductItem[]>([]);
@@ -31,12 +46,24 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const handleSelectDepartment = (dept: Department) => {
+    if (dept === "men" && (activeCategory === "dress" || activeCategory === "skirt")) {
+      setActiveCategory("all");
+    }
+    if (dept === "all") {
+      router.push("/products");
+    } else {
+      router.push(`/products?gender=${dept}`);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     Promise.resolve()
       .then(() => {
         if (active) setLoading(true);
         return api.products.list(activeCategory, searchQuery.trim() || undefined, {
+          gender: department,
           fitType,
           sort,
         });
@@ -56,20 +83,49 @@ export default function ProductsPage() {
     return () => {
       active = false;
     };
-  }, [activeCategory, fitType, sort, searchQuery]);
+  }, [activeCategory, department, fitType, sort, searchQuery]);
+
+  const activeDeptInfo = DEPARTMENTS.find((d) => d.id === department) || DEPARTMENTS[0];
+  const visibleCategories = FILTER_CATEGORIES.filter((c) => !c.hideFor.includes(department));
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-12 sm:px-8">
+        {/* Prominent Department Separation Bar */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border border-border bg-card p-2">
+          <div className="flex flex-wrap gap-1.5">
+            {DEPARTMENTS.map((d) => {
+              const isSel = department === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => handleSelectDepartment(d.id)}
+                  className={`px-5 py-2.5 font-mono text-xs uppercase tracking-[0.18em] transition-colors ${
+                    isSel
+                      ? "bg-accent text-accent-foreground font-semibold"
+                      : "text-muted-foreground hover:bg-surface hover:text-foreground"
+                  }`}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="hidden px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground md:inline">
+            {activeDeptInfo.subtitle}
+          </span>
+        </div>
+
         <div className="flex flex-col justify-between gap-6 border-b border-border pb-8 md:flex-row md:items-end">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-accent">
               Ready-To-Wear · Try On Anywhere Enabled
             </p>
             <h1 className="mt-2 font-serif text-4xl font-normal tracking-tight sm:text-5xl">
-              Atelier Collection
+              {activeDeptInfo.label}
             </h1>
           </div>
 
@@ -106,7 +162,7 @@ export default function ProductsPage() {
         {/* Category Tabs + Fit Filter */}
         <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2">
-            {FILTER_CATEGORIES.map((cat) => {
+            {visibleCategories.map((cat) => {
               const active = activeCategory === cat.slug;
               return (
                 <button
@@ -168,18 +224,31 @@ export default function ProductsPage() {
         ) : products.length === 0 ? (
           <div className="mt-12 border border-border bg-surface/30 p-16 text-center">
             <p className="font-serif text-2xl italic text-muted-foreground">
-              No matching garments found
+              No matching garments found in {activeDeptInfo.label}
             </p>
             <p className="mt-2 text-xs text-muted-foreground">
-              Clear your filters or upload your own reference directly inside the fitting studio.
+              Clear your filters or switch department to browse all pieces.
             </p>
-            <Link
-              href="/studio"
-              className="mt-6 inline-flex items-center gap-2 border border-accent bg-accent px-6 py-3 text-xs uppercase tracking-[0.16em] text-accent-foreground"
-            >
-              <span>Upload Custom Garment</span>
-              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </Link>
+            <div className="mt-6 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCategory("all");
+                  setFitType("all");
+                  setSearchQuery("");
+                }}
+                className="border border-border px-5 py-3 text-xs uppercase tracking-[0.16em]"
+              >
+                Reset Filters
+              </button>
+              <Link
+                href="/studio"
+                className="inline-flex items-center gap-2 border border-accent bg-accent px-6 py-3 text-xs uppercase tracking-[0.16em] text-accent-foreground"
+              >
+                <span>Upload Custom Garment</span>
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -200,8 +269,11 @@ export default function ProductsPage() {
                       />
                     </Link>
 
-                    <div className="absolute left-3 top-3 flex items-center gap-1.5 border border-border/80 bg-background/80 px-2.5 py-1 backdrop-blur-md">
-                      <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-accent">
+                    <div className="absolute left-3 top-3 flex items-center gap-1.5">
+                      <span className="border border-border/80 bg-background/85 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-foreground backdrop-blur-md">
+                        {p.gender === "men" ? "Men" : p.gender === "women" ? "Women" : "Unisex"}
+                      </span>
+                      <span className="border border-accent/40 bg-background/85 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-accent backdrop-blur-md">
                         {p.fit_type || "Tailored"}
                       </span>
                     </div>
@@ -298,5 +370,13 @@ export default function ProductsPage() {
 
       <Footer />
     </div>
+  );
+}
+
+export default function ProductsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <ProductsStorefrontContent />
+    </Suspense>
   );
 }
