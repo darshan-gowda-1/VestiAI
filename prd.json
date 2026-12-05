@@ -1,6 +1,6 @@
 {
   "projectName": "VestiAI",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "stories": [
     {
       "id": "STORY-016",
@@ -54,6 +54,75 @@
         "All backend pytest tests pass with 0 failures",
         "pyrefly check reports 0 errors across the workspace",
         "Next.js TypeScript check, ESLint, and production build pass with 0 errors"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-021",
+      "title": "Generate curated apparel imagery and expand backend data models",
+      "description": "Generate studio-grade fashion photos for missing categories and lookbook cards, expand SQLAlchemy models for e-commerce (variants, cart, wishlist, orders, reviews) and try-on explainability/video/metrics, and seed 12+ luxury garments.",
+      "acceptanceCriteria": [
+        "All 6 categories (tshirt, shirt, jacket, dress, trousers, skirt) have active seeded products with studio imagery",
+        "Product includes sizes, colors, material, fit_type, rating, and stock metadata",
+        "CartItem, WishlistItem, Order, OrderItem, ProductReview models and TryOnResult video/explainability/metric fields exist and auto-migrate in SQLite/PG"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-022",
+      "title": "Implement e-commerce APIs, hybrid I2V animation, and telemetry analytics",
+      "description": "Build /cart, /wishlist, /orders, /products/{id}/reviews, /tryons/{id}/animate, and /analytics/overview endpoints; upgrade worker and Leffa remote provider to support explainability artifacts, background preservation metrics, and optional SVD-XT /animate.",
+      "acceptanceCriteria": [
+        "Full CRUD for cart, wishlist, order checkout (including promo code ATELIER20), and product reviews",
+        "TryOn completion stores timing breakdown and background SSIM/PSNR preservation score; remote/mock explainability masks served cleanly",
+        "/tryons/{id}/animate dispatches GPU SVD-XT animation when available or cleanly reports browser-motion fallback readiness",
+        "/analytics/overview aggregates latency, SSIM/PSNR, routing split, and try-on conversion metrics"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-023",
+      "title": "Build Obsidian Noir & Champagne Gold theme and Three.js 3D showcase",
+      "description": "Install three/@types/three, implement ThemeProvider (dark Noir/Gold default + Warm Ivory light toggle), Three.js AtelierHero3D and Garment3DShowcase components, and redesign Homepage, Navbar, and Footer.",
+      "acceptanceCriteria": [
+        "Theme toggle switches smoothly between Obsidian Noir & Champagne Gold and Warm Atelier Ivory and persists in localStorage",
+        "Homepage renders interactive Three.js 3D draped silk canvas and 3D rotatable lookbook showcase cleanly with reduced-motion fallback",
+        "Navbar displays live Bag item count badge, Wishlist, Research Lab, and Theme toggle"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-024",
+      "title": "Build full Storefront UI, Cart Drawer, Checkout, Orders, and Try On Anywhere",
+      "description": "Build global StoreProvider, upgraded /products filter grid, /products/[id] detail page with 3D view & reviews, slide-over Cart drawer, /checkout, /orders, and global TryOnAnywhereModal.",
+      "acceptanceCriteria": [
+        "Users can browse, filter, inspect /products/[id], pick size/color, review, wishlist, add to bag, and complete checkout into /orders",
+        "TryOnAnywhereModal launches from any product card, product page, or wishlist item and feeds fitted items back to cart",
+        "Personal model photo is remembered across shopping pages for instant repeat try-ons"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-025",
+      "title": "Build Image-to-Live-Video transition, upgraded Live Mirror, Explainability & Analytics Lab",
+      "description": "Create ImageToVideoPlayer (GPU MP4 + interactive 3D motion & photo-to-fit morph transition + .webm download), upgrade LiveMirror with torso guide + Auto-Fit + live crossfade, add Explainability Inspector to TryOnStudio, and build /analytics dashboard.",
+      "acceptanceCriteria": [
+        "ImageToVideoPlayer animates transitions from Original Photo -> Fit Mask -> Fitted Look -> Live Motion Video with .webm export and GPU SVD-XT trigger",
+        "LiveMirror provides camera torso alignment guide, Auto-Fit loop, smooth live crossfade, and reel recording",
+        "TryOnStudio displays intermediate AI pipeline stages (Portrait, DensePose, Agnostic Mask, Synthesis, Video) and preservation metrics",
+        "/analytics renders telemetry charts, model routing split, latency breakdown, and SSIM/PSNR evaluation cards"
+      ],
+      "passes": true
+    },
+    {
+      "id": "STORY-026",
+      "title": "Final testing, Pyrefly, Next.js build, docs, and browser verification",
+      "description": "Expand pytest unit & E2E tests for all new endpoints, update docs/ & README, pass pyrefly check, pytest, tsc, eslint, next build, and verify live UI in browser.",
+      "acceptanceCriteria": [
+        "All pytest unit & E2E tests pass with 0 failures",
+        "pyrefly check reports 0 errors across workspace",
+        "tsc --noEmit, eslint, and next build pass cleanly across all routes",
+        "Headless browser check confirms Obsidian Noir hero 3D, /products, /products/[id], cart drawer, studio explainability, and /analytics render cleanly"
       ],
       "passes": true
     }

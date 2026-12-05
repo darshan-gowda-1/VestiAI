@@ -186,3 +186,19 @@
   - `pyrefly check`: `0` errors.
   - `pytest apps/api/tests -q`: `18` passed in 10.06s.
   - `next typegen`, `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`13/13` static pages) passed.
+
+
+## [2026-12-05 20:00] - Story: STORY-021..STORY-026 - Full E-Commerce Storefront, 3D Showcase, Image-to-Live-Video & Research Lab
+- Completed:
+  - **Catalogue & Data Layer (`STORY-021`, `STORY-022`)**: Generated 8 new studio apparel photographs (`garment-trousers.png`, `garment-silk-blouse.png`, `garment-tee.png`, `garment-gown.png`, `garment-skirt.png`, `garment-leather-jacket.png`, `garment-overcoat.png`, `garment-wide-trousers.png`), expanded SQLAlchemy models (`Product` variants/specs/reviews, `CartItem`, `WishlistItem`, `Order`, `OrderItem`, `TryOnResult` video/explainability/metrics) with idempotent SQLite schema migration and 13 curated garments across all 6 categories. Implemented `/cart`, `/wishlist`, `/orders`, `/products/{id}/reviews`, `/tryons/{id}/animate`, `/analytics/overview`, pure-Pillow `compute_preservation_metrics` (SSIM/PSNR), and upgraded `infra/leffa/` worker to emit DensePose/Mask previews and optional SVD-XT `/animate`.
+  - **Obsidian Noir Theme & Three.js 3D (`STORY-023`)**: Installed `three` & `@types/three`, built `ThemeProvider` (Obsidian Noir `#09090B` & Champagne Gold `#D4AF75` default + Warm Ivory light toggle), `AtelierHero3D` flowing cloth wave canvas, `Garment3DShowcase` interactive orbital stage, and redesigned Homepage, `Navbar`, and `Footer`.
+  - **Full Storefront & Try On Anywhere (`STORY-024`)**: Built `StoreProvider`, upgraded `/products`, `/products/[id]` (3D orbit view, Smart Size Recommender, verified reviews), `CartDrawer`, `/wishlist`, `/checkout` (`ATELIER20` promo code), `/orders`, and global `TryOnAnywhereModal` retaining the shopper's portrait across every product.
+  - **Hybrid Image-to-Live-Video & ML Lab (`STORY-025`)**: Built `ImageToVideoPlayer` (GPU SVD-XT MP4 + 60FPS Canvas morph/runway/orbit/breeze transitions + `.webm` export), upgraded `LiveMirror.tsx` (torso pose guide, Auto-Fit loop, live camera blend), added X-Ray Explainability Inspector to `TryOnStudio.tsx`, and built `/analytics` ML Research & Telemetry Lab.
+- Verification (`STORY-026`):
+  - `pyrefly check apps/api infra/leffa/leffa_worker_server.py infra/leffa/kaggle_leffa_cell.py`: `0` errors.
+  - `pytest apps/api/tests -v`: `19` passed in 9.36s.
+  - `tsc --noEmit`: `0` errors | `eslint`: `0` errors | `next build`: `18/18` routes built cleanly.
+  - Live HTTP verification on `:8000` (13 seeded garments) and `:3000` (all storefront, 3D, studio, and analytics routes returning `200`).
+- Gotchas & Learnings:
+  - Replaced `next/font/google` remote font fetches in `layout.tsx` with local CSS font stacks in `globals.css` so production `next build` succeeds reliably offline without `fonts.googleapis.com` network dependency.
+  - Next.js 16 dynamic route hooks (`useParams`) require wrapping inside `<Suspense>` to pass prerender static page checks cleanly.
