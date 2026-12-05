@@ -213,3 +213,16 @@
 - Tuned Three.js `AtelierHero3D` & `Garment3DShowcase` animations to smooth, restrained, cinematic pacing and upgraded buttons to minimal rounded geometry (`rounded-lg`).
 - Redesigned product cards (`HomeShowcaseClient.tsx`, `products/page.tsx`) around large `3:4` studio photography and generous whitespace.
 - Verified `next typegen`, `tsc --noEmit`, `eslint` (`0` errors), and `next build` (`18/18` routes).
+
+
+## [2026-12-05 23:20] - Story: ADVANCEMENT-PLAN - End-to-End Reliability, Honest AI Disclosures, Stock/Order Lifecycle & Verification Gate
+- Completed:
+  - **Backend Hardening & Schema Extensions**: Added category/silhouette garment measurement charts (`apps/api/app/services/size_charts.py`), product pagination (`limit`, `offset`, `X-Total-Count`), atomic stock checks (`HTTP 409`) & transactional order deduction + `8.5%` `tax_usd` (`status="simulated_confirmed"`) + order cancellation/restock (`POST /api/v1/orders/{order_id}/cancel`), guest-to-user cart & wishlist merge (`POST /api/v1/commerce/merge-guest`), pre-flight GPU health ping (`GET /api/v1/system/remote-gpu/health` with `video_i2v_enabled`), try-on job cancellation (`POST /api/v1/tryons/{job_id}/cancel`), persisted `TryOnResult.video_status` (`completed` vs `browser_fallback`), and analytics `success_rate_pct`, `avg_queue_ms`, `resolution_distribution`, `provider_breakdown`, & `evaluation_scope_note`. Updated `_ensure_sqlite_columns` automatic SQLite schema migration.
+  - **Frontend Honesty & UX Reliability**: Added explicit **Simulated Purchase · No Real Payment Processed** + 8.5% tax + **Cancel & Restock** flows (`/checkout`, `/orders`), explicit **AI Generated Video (SVD-XT)** vs **Browser Motion Preview** banners (`ImageToVideoPlayer.tsx`), **Garment Measurements** chart & **Prototype Size Suggestion (Heuristic — Verify Chart)** disclaimer (`/products/[id]`), **Pre-Flight GPU Status** ping & **Cancel Running Job** controls (`TryOnStudio.tsx`, `TryOnAnywhereModal.tsx`), auto-merge guest data on login (`lib/api.ts`), and **Benchmark Methodology & Evaluation Scope** (`/analytics`).
+  - **Documentation & Tests**: Created `docs/PROFESSOR_DEMO_SCRIPT.md` and `docs/VERIFICATION_REPORT.md`; expanded `apps/api/tests/test_api_e2e.py` covering size charts, simulated order tax/stock restock, guest merge, try-on cancellation, video fallback status, and analytics evaluation scope.
+- Verification:
+  - `pyrefly check apps/api infra/leffa/leffa_worker_server.py infra/leffa/kaggle_leffa_cell.py`: `0` errors (`1` suppressed, `28` warnings).
+  - `pytest apps/api/tests -v`: `19` passed in `7.75s`.
+  - Clean `sqlite+aiosqlite` temporary DB smoke check (`init_db()`): seeded `13` products (`7` men, `6` women) with valid garment size charts.
+  - `npx next typegen`, `tsc --noEmit`: `0` errors; `eslint`: `0` errors (`33` warnings); `next build`: `18/18` routes compiled cleanly.
+- Architectural Notes: Keeps `ALLOW_MOCK_PROVIDER=false` by default in non-test environments so missing GPU connections surface explicit pre-flight / worker errors while simulated e-commerce and canvas motion preview remain honestly labeled for academic demos.
